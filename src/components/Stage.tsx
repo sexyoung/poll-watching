@@ -21,7 +21,7 @@ export interface StageProps {
   visible: boolean
   scene: RefObject<Scene>
   frame: () => Frame | null
-  onRoi: (rect: Rect) => void
+  onRoi: (rect: Rect | null) => void
   onCorners: (corners: Point[]) => void
   onTouch: () => void
 }
@@ -30,6 +30,8 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
   const canvas = useRef<HTMLCanvasElement>(null)
   // 拖曳中的狀態只存在這裡，放開時才交給 App（避免每次移動都重新辨識）
   const draft = useRef<{ x: number; y: number; rect: Rect | null } | null>(null)
+  const tapStart = useRef<{ x: number; y: number; time: number } | null>(null)
+  const previousTap = useRef<{ x: number; y: number; time: number; type: string; roi: Rect } | null>(null)
   const drag = useRef<{ index: number; corners: Point[] } | null>(null)
   const latest = useRef({ frame, onRoi, onCorners, onTouch })
   latest.current = { frame, onRoi, onCorners, onTouch }
@@ -72,12 +74,17 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
   }
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!event.isPrimary || event.button !== 0) {
+      tapStart.current = previousTap.current = null
+      return
+    }
     const p = toSource(event)
     if (!p) return
     latest.current.onTouch()
     event.currentTarget.setPointerCapture(event.pointerId)
     const s = scene.current
     if (s.mode === 'sheet') {
+      tapStart.current = previousTap.current = null
       // 點在角點附近：拖曳那個角；否則（還沒滿四個）新增一個角
       const reach = 28 / Math.max(0.01, fit(latest.current.frame()!.w, latest.current.frame()!.h).scale)
       let index = -1, bestD = reach
@@ -90,9 +97,15 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
       }
       return
     }
+    tapStart.current = { x: event.clientX, y: event.clientY, time: event.timeStamp }
     draft.current = { ...p, rect: null }
   }
   const onPointerMove = (event: ReactPointerEvent) => {
+    if (!event.isPrimary) return
+    const start = tapStart.current
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) {
+      tapStart.current = previousTap.current = null
+    }
     if (drag.current) {
       const p = toSource(event)
       if (p) drag.current.corners[drag.current.index] = p
@@ -103,7 +116,8 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
     const p = toSource(event)
     if (p) d.rect = { x: Math.min(d.x, p.x), y: Math.min(d.y, p.y), w: Math.abs(p.x - d.x), h: Math.abs(p.y - d.y) }
   }
-  const onPointerUp = () => {
+  const onPointerUp = (event: ReactPointerEvent) => {
+    if (!event.isPrimary || event.button !== 0) return
     if (drag.current) {
       latest.current.onCorners(drag.current.corners)
       drag.current = null
@@ -111,14 +125,30 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
     }
     const rect = draft.current?.rect
     draft.current = null
-    if (!rect || rect.w < 24 || rect.h < 24) return
+    const start = tapStart.current
+    tapStart.current = null
+    if (!rect || rect.w < 24 || rect.h < 24) {
+      const { mode, roi } = scene.current
+      const last = previousTap.current
+      previousTap.current = null
+      if (mode !== 'free' || !roi || !start || event.timeStamp - start.time > 350 ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return
+      if (last?.roi === roi && last.type === event.pointerType && event.timeStamp - last.time <= 350 &&
+          Math.hypot(event.clientX - last.x, event.clientY - last.y) <= 24) {
+        latest.current.onRoi(null)
+      } else {
+        previousTap.current = { x: event.clientX, y: event.clientY, time: event.timeStamp, type: event.pointerType, roi }
+      }
+      return
+    }
+    previousTap.current = null
     latest.current.onRoi({ x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) })
   }
 
   return (
     <canvas id="stage" ref={canvas} className={visible ? 'on' : undefined} aria-label="相機畫面與辨識結果"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-      onPointerCancel={() => { draft.current = null; drag.current = null }} />
+      onPointerCancel={() => { draft.current = null; drag.current = null; tapStart.current = previousTap.current = null }} />
   )
 }
 

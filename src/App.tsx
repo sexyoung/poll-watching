@@ -35,6 +35,9 @@ export function App() {
   const live = source?.kind === 'camera' && !frozen
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
+  const cameraSession = useRef(0)
+  const opening = useRef(false)
+  const videoSize = useRef<{ w: number; h: number } | null>(null)
   const still = useRef<HTMLCanvasElement | null>(null) // 暫停畫面時保留當下影格
   const recognizer = useRef<Recognizer | null>(null)
 
@@ -91,25 +94,73 @@ export function App() {
     return () => clearTimeout(timer)
   }, [message])
 
-  const changeSource = (next: Source | null) => {
+  const changeSource = useCallback((next: Source | null) => {
+    recognizer.current?.stop()
+    recognizer.current?.restart()
+    setFreeView(null)
+    setSheetView(null)
     setSource(next)
     setFrozen(false)
     setRoi(null)
     setCorners([])
     setMessage(null)
-  }
+  }, [])
 
   const stopCamera = useCallback(() => {
+    cameraSession.current++
+    opening.current = false
+    videoSize.current = null
+    setCameraBusy(false)
     stream.current?.getTracks().forEach(track => track.stop())
     stream.current = null
     if (video.current) video.current.srcObject = null
   }, [])
+  const interruptCamera = useCallback(() => {
+    if (!stream.current && !opening.current) return
+    stopCamera()
+    changeSource(null)
+    setMessage({ text: '相機已中斷，點「開啟相機」重新掃描。', tone: 'warn' })
+  }, [stopCamera, changeSource])
+
   useEffect(() => {
-    window.addEventListener('pagehide', stopCamera)
-    return () => window.removeEventListener('pagehide', stopCamera)
-  }, [stopCamera])
+    const onVisibility = () => {
+      if (document.hidden && stream.current) interruptCamera()
+    }
+    window.addEventListener('pagehide', interruptCamera)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', interruptCamera)
+      document.removeEventListener('visibilitychange', onVisibility)
+      stopCamera()
+    }
+  }, [interruptCamera, stopCamera])
+
+  const syncVideoSize = useCallback(() => {
+    const v = video.current
+    if (!stream.current || state.current.frozen || !v?.videoWidth || !v.videoHeight) return
+    const prev = videoSize.current
+    const w = v.videoWidth, h = v.videoHeight
+    videoSize.current = { w, h }
+    if (!prev || (prev.w === w && prev.h === h)) return
+    recognizer.current?.restart()
+    setFreeView(null)
+    setSheetView(null)
+    const sx = w / prev.w, sy = h / prev.h
+    if (Math.abs(sx / sy - 1) < 0.01) {
+      setRoi(r => r && ({ x: r.x*sx, y: r.y*sy, w: r.w*sx, h: r.h*sy }))
+      setCorners(points => points.map(p => ({ x: p.x*sx, y: p.y*sy })))
+    } else {
+      if (state.current.roi || state.current.corners.length) {
+        setMessage({ text: state.current.mode === 'sheet' ? '相機畫面比例已改變，請重新點選四角。' : '相機畫面比例已改變，已恢復全畫面掃描，可重新框選。', tone: 'warn', ms: 5000 })
+      }
+      setRoi(null)
+      setCorners([])
+    }
+  }, [])
+  useLayoutEffect(() => { if (live) syncVideoSize() }, [live, syncVideoSize])
 
   const toggleCamera = async () => {
+    if (opening.current) return
     if (stream.current) {
       stopCamera()
       changeSource(null)
@@ -120,22 +171,31 @@ export function App() {
       setMessage({ text: '這個瀏覽器無法使用相機。手機請用 HTTPS 網址開啟；電腦可用 localhost。', tone: 'bad' })
       return
     }
+    const session = ++cameraSession.current
+    opening.current = true
     setCameraBusy(true)
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
       })
+      if (session !== cameraSession.current) {
+        s.getTracks().forEach(track => track.stop())
+        return
+      }
       stream.current = s
+      const track = s.getVideoTracks()[0]
+      const interrupted = () => { if (stream.current === s) interruptCamera() }
+      track.addEventListener('ended', interrupted, { once: true })
+      if (document.hidden) { interrupted(); return }
       video.current!.srcObject = s
       await video.current!.play()
+      if (session !== cameraSession.current) return
+      track.addEventListener('mute', interrupted, { once: true })
+      if (track.readyState === 'ended' || track.muted || document.hidden) { interrupted(); return }
       changeSource({ kind: 'camera' })
-      s.getVideoTracks()[0].addEventListener('ended', () => {
-        stopCamera()
-        changeSource(null)
-        setMessage({ text: '相機連線中斷，請重新開啟。', tone: 'bad' })
-      }, { once: true })
     } catch (error) {
+      if (session !== cameraSession.current) return
       stopCamera()
       changeSource(null)
       setMessage({
@@ -145,7 +205,7 @@ export function App() {
         tone: 'bad',
       })
     } finally {
-      setCameraBusy(false)
+      if (session === cameraSession.current) { opening.current = false; setCameraBusy(false) }
     }
   }
 
@@ -209,10 +269,10 @@ export function App() {
   const toast: Message | null = message ?? (mode === 'free' && freeView?.frame.r.tooDark ? { text: '畫面太暗', tone: 'bad' } : null)
 
   return (
-    <main id="app" ref={app} className={sheetVisible ? 'sheet-mode' : undefined}>
+    <main id="app" ref={app} className={sheetVisible ? (folded ? 'sheet-mode sheet-folded' : 'sheet-mode') : undefined}>
       <Stage visible={!!source} scene={scene} frame={frame}
         onRoi={setRoi} onCorners={setCorners} onTouch={() => setHelpOpen(false)} />
-      <video id="video" ref={video} autoPlay muted playsInline />
+      <video id="video" ref={video} onResize={syncVideoSize} autoPlay muted playsInline />
 
       {/* 尚未開啟相機時：跟相機畫面同一個版面，只是沒有影像 */}
       <section id="empty" hidden={!!source}>

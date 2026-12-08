@@ -215,3 +215,63 @@ button, label { font: inherit; color: inherit; }
 .card .sum { font-size: 13px; color: #9fb3a7; }
 .card .sum b { color: var(--accent); font-size: 15px; font-variant-numeric: tabular-nums; }
 
+
+/* 平板直向：候選人並排，欄位很多時只捲卡片，保留上方預覽。 */
+@media (min-width: 700px) and (orientation: portrait) {
+  .sheet:not(.folded) .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    max-height: 30dvh;
+    overflow: auto;
+    touch-action: pan-y;
+    scroll-snap-type: none;
+  }
+  .sheet .card { min-width: 0; padding: 8px 10px; }
+  .sheet .step, .sheet .no .step { width: 40px; height: 40px; }
+  .hud strong { font-size: 30px; }
+}
+
+/* 橫向：保留完整預覽高度，候選人從右欄上下捲動。收合後回到下方單列。 */
+@media (orientation: landscape) and (min-width: 560px) {
+  #app { --rail: clamp(210px, 27vw, 360px); }
+  #app.sheet-mode:not(.sheet-folded) #stage {
+    left: var(--safe-l);
+    width: calc(100% - var(--rail) - var(--safe-r) - var(--safe-l) - 24px);
+    height: 100%;
+  }
+  .sheet:not(.folded) {
+    left: auto; right: calc(12px + var(--safe-r));
+    top: calc(10px + var(--safe-t)); bottom: calc(72px + var(--safe-b));
+    width: var(--rail); display: flex; flex-direction: column;
+  }
+  .sheet:not(.folded) .sheet-bar { flex-wrap: wrap; gap: 4px 8px; flex-shrink: 0; }
+  .sheet:not(.folded) .cards {
+    min-height: 0; overflow: auto; display: grid; align-content: start;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    touch-action: pan-y; scroll-snap-type: none;
+  }
+  .sheet .card { min-width: 0; }
+  .sheet .step, .sheet .no .step { width: 36px; height: 36px; }
+  .sheet-mode:not(.sheet-folded) #toast { left: calc((100% - var(--rail)) / 2); }
+}
+
+/* 手機橫向的高度放不下七層選單。標籤與按鈕一起排成兩欄。 */
+@media (orientation: landscape) and (max-height: 520px) {
+  .menu-items {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(396px, calc(100vw - 28px - var(--safe-l) - var(--safe-r)));
+    max-height: calc(100dvh - 90px - var(--safe-t) - var(--safe-b));
+    overflow-y: auto; touch-action: pan-y; border-radius: 14px;
+    background: rgba(13, 23, 20, .96);
+  }
+  .menu-items > .icon {
+    width: 100%; display: flex; justify-content: flex-start; gap: 8px;
+    padding: 0 8px; border-radius: 10px;
+  }
+  .menu-items > .icon::before {
+    position: static; order: 1; transform: none; padding: 0; border: 0;
+    white-space: normal; text-align: left; line-height: 1.25;
+    color: inherit; background: transparent;
+  }
+  .menu-items svg { flex-shrink: 0; }
+}
