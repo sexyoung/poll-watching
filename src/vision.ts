@@ -308,7 +308,7 @@ const median = (values: number[]) => quantile(values, 0.5)
  * 不需要線條連續，所以斷斷續續、被字壓過的格線也找得到；
  * 畫面分成幾段各自掃描，紙張略為彎曲也沒關係。
  */
-function scanLines(ink: Uint8Array, contrast: Float32Array, width: number, height: number, orientation: Orientation): LineCandidate[] {
+function scanLines(ink: Uint8Array, contrast: Float32Array, width: number, height: number, orientation: Orientation, valid?: Uint8Array): LineCandidate[] {
   const along = orientation === 'h' ? width : height
   const cross = orientation === 'h' ? height : width
   const horizontal = orientation === 'h'
@@ -351,7 +351,10 @@ function scanLines(ink: Uint8Array, contrast: Float32Array, width: number, heigh
           else if (zone === 2) tailHits[bin]++
         }
       }
-      const minHits = 0.6 * Math.ceil(len * 0.4) // 樣本數至少 0.4·len，命中至少 6 成
+      // 線要涵蓋 8 成以上的長度（每 2 px 取樣，樣本數至少 0.4·len），命中至少 6 成。
+      // 有有效遮罩時（轉正後四角是補的），只看線經過有效區域的部分，涵蓋長度放寬到 0.3·len 以上。
+      const minSamples = valid ? len * 0.15 : len * 0.4
+      const minHits = 0.6 * Math.ceil(minSamples)
       for (let c0 = -drift; c0 < cross + drift; c0++) {
         const bin = c0 + offset
         if (hits[bin] < minHits) continue
@@ -360,10 +363,11 @@ function scanLines(ink: Uint8Array, contrast: Float32Array, width: number, heigh
         for (const a of sampleAs) {
           const c = c0 + Math.round(slope * (a - a0))
           if (c < 1 || c >= cross - 1) continue
+          if (valid && !valid[at(a, c)]) continue
           samples++
           if (a < head) headSamples++; else if (a >= tail) tailSamples++
         }
-        if (samples < len * 0.4 || hits[bin] < samples * 0.6) continue
+        if (samples < minSamples || hits[bin] < samples * 0.6) continue
         const ends = Math.min(headHits[bin] / Math.max(1, headSamples), tailHits[bin] / Math.max(1, tailSamples))
         raw.push({ orientation, a0, a1, c0, slope, coverage: hits[bin] / samples, ends, thickness: 0, contrast: 0 })
       }
@@ -451,8 +455,8 @@ function eraseLine(ink: Uint8Array, loose: Uint8Array, contrast: Float32Array, l
  * 判斷為格線的條件（任一）：比筆跡細很多、比筆跡淡很多、或幾乎橫跨整段畫面。
  * 擦除時只擦「跟格線一樣淡」的像素，寫在線上、顏色較深的筆畫會被保留。
  */
-export function removeRuledLines(ink: Uint8Array, loose: Uint8Array, contrast: Float32Array, width: number, height: number, borderOnly = 0): { lines: RuledLine[]; penWidth: number; penContrast: number } {
-  const all = [...scanLines(loose, contrast, width, height, 'h'), ...scanLines(loose, contrast, width, height, 'v')]
+export function removeRuledLines(ink: Uint8Array, loose: Uint8Array, contrast: Float32Array, width: number, height: number, borderOnly = 0, valid?: Uint8Array): { lines: RuledLine[]; penWidth: number; penContrast: number } {
+  const all = [...scanLines(loose, contrast, width, height, 'h', valid), ...scanLines(loose, contrast, width, height, 'v', valid)]
   const candidates = borderOnly <= 0 ? all : all.filter(l => {
     const cross = l.orientation === 'h' ? height : width
     const along = l.orientation === 'h' ? width : height
@@ -521,6 +525,43 @@ export function removeRuledLines(ink: Uint8Array, loose: Uint8Array, contrast: F
   return { lines, penWidth: hasPen ? penWidth : 0, penContrast: hasPen ? penContrast : 0 }
 }
 
+/**
+ * 擦掉比筆畫粗很多的整塊墨跡，連同周圍一圈。
+ * 「核心」：邊長約 3 倍筆寬的正方形內全是墨跡（筆畫再粗、兩筆交叉都放不進去）；
+ * 再把核心向外擴張同樣距離，涵蓋整塊的邊緣。回傳是否有擦掉東西。
+ */
+function removeBlobs(ink: Uint8Array, loose: Uint8Array, width: number, height: number, t: number): boolean {
+  const k = Math.max(3, Math.round(1.5 * t))
+  const iw = width + 1
+  const sum = (src: Uint8Array) => {
+    const integral = new Int32Array(iw * (height + 1))
+    for (let y = 0; y < height; y++) {
+      let row = 0
+      for (let x = 0; x < width; x++) { row += src[y * width + x]; integral[(y + 1) * iw + x + 1] = integral[y * iw + x + 1] + row }
+    }
+    return integral
+  }
+  const box = (integral: Int32Array, x: number, y: number, r: number) => {
+    const xa = Math.max(0, x - r), xb = Math.min(width, x + r + 1), ya = Math.max(0, y - r), yb = Math.min(height, y + r + 1)
+    return [integral[yb * iw + xb] - integral[ya * iw + xb] - integral[yb * iw + xa] + integral[ya * iw + xa], (xb - xa) * (yb - ya)]
+  }
+  const li = sum(loose)
+  const core = new Uint8Array(width * height)
+  let any = false
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!loose[y * width + x]) continue
+    const [c, area] = box(li, x, y, k)
+    if (c === area) { core[y * width + x] = 1; any = true }
+  }
+  if (!any) return false
+  const ci = sum(core)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x
+    if (loose[i] && box(ci, x, y, 2 * k)[0] > 0) { ink[i] = 0; loose[i] = 0 }
+  }
+  return true
+}
+
 /** 辨識畫面中的正字筆畫。data 為 RGBA（canvas getImageData 的格式）。 */
 export interface ReadOptions {
   /** 筆畫最短長度（像素）。在已知大小的格子裡辨識時使用，用來排除格內印刷的小數字。 */
@@ -530,22 +571,30 @@ export interface ReadOptions {
    * 格線只會因為對位誤差出現在邊緣；格子中間只有一條「一」時，它橫跨整格，看起來跟格線一樣，不能擦。
    */
   borderLinesOnly?: number
+  /** 有效像素遮罩（1 = 原圖內）。轉正後四角是補出來的，那裡的墨跡一律不算。 */
+  valid?: Uint8Array
 }
 
 export function readTallies(data: Uint8ClampedArray, width: number, height: number, options: ReadOptions = {}): TallyReading {
   if (width < 16 || height < 16 || data.length !== width * height * 4) return emptyReading()
   const { ink, loose, contrast, meanLuma } = binarize(data, width, height)
   if (meanLuma < 40) return emptyReading(0, true)
-  const { lines: tableLines, penWidth, penContrast } = removeRuledLines(ink, loose, contrast, width, height, options.borderLinesOnly ?? 0)
+  const valid = options.valid
+  if (valid) for (let i = 0; i < valid.length; i++) if (!valid[i]) { ink[i] = 0; loose[i] = 0 }
+  const { lines: tableLines, penWidth, penContrast } = removeRuledLines(ink, loose, contrast, width, height, options.borderLinesOnly ?? 0, valid)
   // 有格線時，筆畫粗細用「排除格線附近」的墨跡估計，不會被格線殘渣拉低。
   // （沒有格線時，候選線其實是筆畫本身，排除後估計會失準，直接用全部墨跡估計。）
   const hasLines = tableLines.length > 0
   const t = (hasLines && penWidth) || estimateStrokeWidth(ink, width, height)
   if (!t) return { ...emptyReading(), ruledLines: tableLines }
 
+  // 大片深色（桌面、手、陰影）：先整塊連同邊緣一起擦掉。邊緣是斜的時候，
+  // 開運算會把它切成一條條像筆畫的碎片（紙張斜放、畫面角落露出桌面時常見）。
+  const blobs = removeBlobs(ink, loose, width, height, t)
+
   // 結構元素要比筆畫粗細長得多（避免橫畫被當成豎畫），但要比最短的筆畫短。
   const L = Math.max(5, Math.round(2.5 * t + 1)) | 1
-  let occluded = false
+  let occluded = blobs
   const raw: Stroke[] = []
   for (const orientation of ['h', 'v'] as const) {
     const pieces: Stroke[] = []

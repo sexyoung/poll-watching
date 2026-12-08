@@ -10,9 +10,14 @@
 
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.
 	// "forwardPorts": [],
+	"workspaceMount": "source=${localWorkspaceFolder}/..,target=/workspaces,type=bind",
+	"workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
 
 	// Use 'postCreateCommand' to run commands after the container is created.
-	"postCreateCommand": "bash .devcontainer/postCreateCommand.sh"
+	"postCreateCommand": "bash .devcontainer/postCreateCommand.sh",
+	"remoteEnv": {
+		"PATH": "${containerWorkspaceFolder}/.local/bin:${containerEnv:PATH}"
+	}
 
 	// Configure tool-specific properties.
 	// "customizations": {},
