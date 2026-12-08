@@ -1,0 +1,230 @@
+// 相機畫面與辨識標示。
+// 每秒重畫 60 次，直接在 Canvas 上畫，不經過 React 重新渲染；需要的狀態從 scene（ref）讀最新值。
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { CORNER_NAMES, orderCorners, type Rect } from '../geometry'
+import { thumbOf, type Frame } from '../capture'
+import { THUMB_WIDTH, estimateShift } from '../track'
+import type { FreeFrame } from '../recognizer'
+import type { Point, SheetReading } from '../sheet'
+
+export interface Scene {
+  mode: 'free' | 'sheet'
+  live: boolean
+  roi: Rect | null
+  corners: Point[]
+  showOverlay: boolean
+  free: FreeFrame | null
+  sheet: SheetReading | null
+}
+
+export interface StageProps {
+  visible: boolean
+  scene: RefObject<Scene>
+  frame: () => Frame | null
+  onRoi: (rect: Rect) => void
+  onCorners: (corners: Point[]) => void
+  onTouch: () => void
+}
+
+export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: StageProps) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  // 拖曳中的狀態只存在這裡，放開時才交給 App（避免每次移動都重新辨識）
+  const draft = useRef<{ x: number; y: number; rect: Rect | null } | null>(null)
+  const drag = useRef<{ index: number; corners: Point[] } | null>(null)
+  const latest = useRef({ frame, onRoi, onCorners, onTouch })
+  latest.current = { frame, onRoi, onCorners, onTouch }
+
+  /** 畫面以 object-fit: contain 顯示：回傳顯示比例與左上角位移（螢幕像素）。 */
+  const fit = (w: number, h: number) => {
+    const box = canvas.current!.getBoundingClientRect()
+    const scale = Math.min(box.width / Math.max(1, w), box.height / Math.max(1, h))
+    return { box, scale, dx: (box.width - w * scale) / 2, dy: (box.height - h * scale) / 2 }
+  }
+
+  useEffect(() => {
+    const ctx = canvas.current!.getContext('2d')!
+    let raf = 0
+    const render = () => {
+      raf = requestAnimationFrame(render)
+      const f = latest.current.frame()
+      if (!f) return
+      const { img, w, h } = f
+      const el = canvas.current!
+      if (el.width !== w || el.height !== h) { el.width = w; el.height = h }
+      ctx.drawImage(img, 0, 0, w, h)
+      const px = 1 / Math.max(0.01, fit(w, h).scale) // 一個螢幕像素等於多少影像像素
+      const s = scene.current
+      if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.showOverlay ? s.sheet : null)
+      else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.showOverlay ? s.free : null, s.live)
+    }
+    raf = requestAnimationFrame(render)
+    return () => cancelAnimationFrame(raf)
+  }, [scene])
+
+  const toSource = (event: ReactPointerEvent): Point | null => {
+    const f = latest.current.frame()
+    if (!f) return null
+    const { box, scale, dx, dy } = fit(f.w, f.h)
+    return {
+      x: Math.min(f.w, Math.max(0, (event.clientX - box.left - dx) / scale)),
+      y: Math.min(f.h, Math.max(0, (event.clientY - box.top - dy) / scale)),
+    }
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const p = toSource(event)
+    if (!p) return
+    latest.current.onTouch()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const s = scene.current
+    if (s.mode === 'sheet') {
+      // 點在角點附近：拖曳那個角；否則（還沒滿四個）新增一個角
+      const reach = 28 / Math.max(0.01, fit(latest.current.frame()!.w, latest.current.frame()!.h).scale)
+      let index = -1, bestD = reach
+      s.corners.forEach((c, i) => { const d = Math.hypot(c.x - p.x, c.y - p.y); if (d < bestD) { index = i; bestD = d } })
+      if (index >= 0) drag.current = { index, corners: [...s.corners] }
+      else if (s.corners.length < 4) {
+        const corners = [...s.corners, p]
+        drag.current = { index: corners.length - 1, corners }
+        latest.current.onCorners(corners)
+      }
+      return
+    }
+    draft.current = { ...p, rect: null }
+  }
+  const onPointerMove = (event: ReactPointerEvent) => {
+    if (drag.current) {
+      const p = toSource(event)
+      if (p) drag.current.corners[drag.current.index] = p
+      return
+    }
+    const d = draft.current
+    if (!d) return
+    const p = toSource(event)
+    if (p) d.rect = { x: Math.min(d.x, p.x), y: Math.min(d.y, p.y), w: Math.abs(p.x - d.x), h: Math.abs(p.y - d.y) }
+  }
+  const onPointerUp = () => {
+    if (drag.current) {
+      latest.current.onCorners(drag.current.corners)
+      drag.current = null
+      return
+    }
+    const rect = draft.current?.rect
+    draft.current = null
+    if (!rect || rect.w < 24 || rect.h < 24) return
+    latest.current.onRoi({ x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) })
+  }
+
+  return (
+    <canvas id="stage" ref={canvas} className={visible ? 'on' : undefined} aria-label="相機畫面與辨識結果"
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+      onPointerCancel={() => { draft.current = null; drag.current = null }} />
+  )
+}
+
+function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null, live: boolean) {
+  const { w, h } = f
+  if (rect) {
+    // 範圍外變暗
+    ctx.fillStyle = 'rgba(8, 18, 14, 0.5)'
+    ctx.beginPath()
+    ctx.rect(0, 0, w, h)
+    ctx.rect(rect.x, rect.y, rect.w, rect.h)
+    ctx.fill('evenodd')
+    ctx.setLineDash([8 * px, 6 * px])
+    ctx.strokeStyle = '#e0f6ba'
+    ctx.lineWidth = 2 * px
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h)
+    ctx.setLineDash([])
+  }
+  if (!shown) return
+  const { r: reading, rect: readingRect, scale: readingScale } = shown
+
+  // 手晃動：估計辨識那一刻到現在畫面平移了多少，標示框跟著移動
+  let shiftX = 0, shiftY = 0
+  if (live && shown.thumb) {
+    const s = estimateShift(shown.thumb, thumbOf(f))
+    shiftX = s.dx * w / THUMB_WIDTH
+    shiftY = s.dy * w / THUMB_WIDTH
+  }
+  const map = (b: { x0: number; y0: number; x1: number; y1: number }) => ({
+    x: readingRect.x + b.x0 / readingScale + shiftX,
+    y: readingRect.y + b.y0 / readingScale + shiftY,
+    w: (b.x1 - b.x0 + 1) / readingScale,
+    h: (b.y1 - b.y0 + 1) / readingScale,
+  })
+  ctx.lineWidth = 1.5 * px
+  ctx.strokeStyle = 'rgba(160, 170, 170, 0.85)'
+  for (const line of reading.ruledLines) { const r = map(line); ctx.strokeRect(r.x, r.y, r.w, r.h) }
+  for (const s of reading.strokes) {
+    const r = map(s)
+    ctx.fillStyle = s.orientation === 'h' ? 'rgba(40, 170, 90, 0.5)' : 'rgba(60, 140, 240, 0.5)'
+    ctx.fillRect(r.x, r.y, r.w, r.h)
+  }
+  ctx.font = `700 ${Math.round(14 * px)}px Inter, system-ui, sans-serif`
+  ctx.textBaseline = 'bottom'
+  for (const g of reading.glyphs) {
+    const r = map(g)
+    const pad = 3 * px
+    const color = g.valid ? '#2e9e5b' : '#f08a24'
+    ctx.strokeStyle = color
+    ctx.lineWidth = (g.valid ? 1.5 : 3) * px
+    ctx.strokeRect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad)
+    const label = g.valid ? String(g.count) : `${g.count}?`
+    const tw = ctx.measureText(label).width + 8 * px
+    ctx.fillStyle = color
+    ctx.fillRect(r.x - pad, r.y - pad - 18 * px, tw, 18 * px)
+    ctx.fillStyle = 'white'
+    ctx.fillText(label, r.x - pad + 4 * px, r.y - pad - 2 * px)
+  }
+}
+
+function drawSheet(ctx: CanvasRenderingContext2D, px: number, corners: Point[], dragging: number | null, sheet: SheetReading | null) {
+  // 已點的角與四邊形
+  const pts = corners.length === 4 ? orderCorners(corners) : corners
+  if (pts.length) {
+    ctx.strokeStyle = '#e0f6ba'
+    ctx.lineWidth = 2 * px
+    ctx.setLineDash(pts.length < 4 ? [8 * px, 6 * px] : [])
+    ctx.beginPath()
+    pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))
+    if (pts.length === 4) ctx.closePath()
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+  if (sheet) {
+    ctx.font = `700 ${Math.round(10 * px)}px Inter, system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    for (const column of sheet.columns) for (const cell of column.cells) {
+      const q = cell.quad, n = cell.count
+      const fill = n === null ? 'rgba(130, 140, 140, 0.45)' : n > 5 ? 'rgba(240, 138, 36, 0.45)' : n === 5 ? 'rgba(46, 158, 91, 0.32)' : n > 0 ? 'rgba(240, 200, 40, 0.4)' : ''
+      ctx.beginPath()
+      q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))
+      ctx.closePath()
+      if (fill) { ctx.fillStyle = fill; ctx.fill() }
+      ctx.strokeStyle = 'rgba(224, 246, 186, 0.55)'
+      ctx.lineWidth = 1 * px
+      ctx.stroke()
+      if (n) {
+        const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4
+        ctx.fillStyle = 'rgba(13, 23, 20, 0.75)'
+        ctx.beginPath(); ctx.arc(cx, cy, 7 * px, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = 'white'
+        ctx.fillText(String(n), cx, cy + 0.5 * px)
+      }
+    }
+    ctx.textAlign = 'start'
+  }
+  // 角點把手（可拖曳）
+  ctx.font = `700 ${Math.round(12 * px)}px Inter, system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  pts.forEach((p, i) => {
+    ctx.fillStyle = dragging !== null && corners[dragging] === p ? '#ffffff' : '#e0f6ba'
+    ctx.beginPath(); ctx.arc(p.x, p.y, 11 * px, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#12261e'
+    ctx.fillText(corners.length === 4 ? CORNER_NAMES[i] : String(i + 1), p.x, p.y + 0.5 * px)
+  })
+  ctx.textAlign = 'start'
+}

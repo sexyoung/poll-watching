@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readTallies } from '../src/vision.ts'
+import { Sheet, rng } from './synth.mjs'
+
+const read = sheet => readTallies(sheet.data, sheet.width, sheet.height)
+
+test('空白紙為 0 票', () => {
+  const r = read(new Sheet(320, 200, { gradient: 40 }))
+  assert.equal(r.total, 0)
+  assert.equal(r.glyphs.length, 0)
+})
+
+test('單一正字的每個筆順階段（不同大小、筆寬、傾斜）', () => {
+  for (const size of [40, 80, 160]) for (const r of [1.5, 3, 5]) for (const tilt of [-6, 0, 6]) {
+    if (r * 2 > size / 8) continue // 筆畫粗到短畫幾乎是方塊，不合理
+    for (let n = 0; n <= 5; n++) {
+      const sheet = new Sheet(size + 80, size + 80, { seed: n + size, gradient: 30 })
+      sheet.tally(40, 40, size, n, { r, tilt, wobble: size * 0.015 })
+      const result = read(sheet)
+      const label = JSON.stringify({ size, r, tilt, n })
+      assert.equal(result.total, n, label)
+      if (n) {
+        assert.equal(result.glyphs.length, 1, label)
+        assert.ok(result.glyphs[0].valid, label)
+      }
+    }
+  }
+})
+
+test('不限數量：整張紙 4 排 × 8 個正字，含光線不均與雜訊', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const random = rng(seed * 97)
+    const sheet = new Sheet(720, 400, { seed, gradient: 70, noise: 8 })
+    let expected = 0
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 8; col++) {
+      const n = random() < 0.7 ? 5 : 1 + Math.floor(random() * 5)
+      expected += n
+      sheet.tally(20 + col * 86, 18 + row * 96, 62, n, { r: 2.2, tilt: (random() - 0.5) * 10, wobble: 1.2, jitter: 0.035 })
+    }
+    const result = read(sheet)
+    assert.equal(result.total, expected, `seed ${seed}`)
+    assert.equal(result.uncertain, 0, `seed ${seed}`)
+  }
+})
+
+test('斷筆會被接回，不會多算', () => {
+  for (const stroke of [0, 1, 4]) {
+    const sheet = new Sheet(200, 200)
+    sheet.tally(40, 40, 110, 5, { r: 2.5, gap: { stroke, at: 0.3, len: 5 } })
+    assert.equal(read(sheet).total, 5, `stroke ${stroke}`)
+  }
+})
+
+test('記票紙的表格線不計入', () => {
+  const sheet = new Sheet(640, 300, { gradient: 30 })
+  for (const y of [10, 150, 290]) sheet.line(5, y, 635, y, { r: 1, ink: 90 })
+  for (const x of [10, 630]) sheet.line(x, 5, x, 295, { r: 1, ink: 90 })
+  let expected = 0
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 6; col++) {
+    const n = (row * 6 + col) % 5 + 1
+    expected += n
+    sheet.tally(40 + col * 96, 35 + row * 140, 80, n, { r: 2.5, wobble: 1 })
+  }
+  const result = read(sheet)
+  assert.equal(result.total, expected)
+  assert.ok(result.ruledLines.length >= 5)
+})
+
+test('大片深色遮擋（手）會被標示，不會被當成筆畫', () => {
+  const sheet = new Sheet(400, 300)
+  sheet.tally(30, 40, 90, 5, { r: 2.5 })
+  for (let y = 120; y < 300; y++) for (let x = 220; x < 400; x++) sheet.dot(x, y, 0.5, 70)
+  const result = read(sheet)
+  assert.equal(result.total, 5)
+  assert.equal(result.occluded, true)
+})
+
+test('筆記本橫線不計入（淺色、深色、只框一小塊）', () => {
+  for (const [W, H, lineInk] of [[720, 405, 185], [300, 200, 185], [720, 405, 200], [720, 405, 160]]) {
+    const random = rng(5)
+    const sheet = new Sheet(W, H, { seed: 3, gradient: 40, noise: 6, paper: 232 })
+    const size = W > 400 ? 70 : 60, spacing = size * 0.55
+    for (let y = 15; y < H; y += spacing) sheet.line(0, y + (random() - 0.5) * 2, W - 1, y + 3 + (random() - 0.5) * 2, { r: 0.8, ink: lineInk })
+    let expected = 0
+    for (let x = 20, i = 0; x + size < W; x += size * 1.35, i++) for (let y = 15; y + size < H; y += size * 1.65) {
+      const n = (i % 5) + 1
+      expected += n
+      sheet.tally(x, y, size, n, { r: 2.4, tilt: (random() - 0.5) * 8, wobble: 1.2 })
+    }
+    assert.equal(read(sheet).total, expected, JSON.stringify({ W, H, lineInk }))
+  }
+})
+
+test('空白筆記本（只有橫線）為 0 票', () => {
+  const sheet = new Sheet(640, 360, { gradient: 30 })
+  for (let y = 20; y < 360; y += 32) sheet.line(0, y, 639, y + 2, { r: 0.8, ink: 170 })
+  assert.equal(read(sheet).total, 0)
+})
+
+// 真實照片（見 tests/photos/README.md）。照片不進版本控制，沒有檔案時跳過這些測試。
+import { existsSync, readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+const noPhotos = !existsSync(new URL('./photos/notebook-720.gray.gz', import.meta.url)) && '沒有照片測試資料（tests/photos/，不進版本控制）'
+function photo(name, w, h, top = 0) {
+  const gray = gunzipSync(readFileSync(new URL(`./photos/${name}`, import.meta.url)))
+  const rows = h - top
+  const rgba = new Uint8ClampedArray(w * rows * 4)
+  for (let i = 0; i < w * rows; i++) {
+    const v = gray[top * w + i]
+    rgba[4 * i] = rgba[4 * i + 1] = rgba[4 * i + 2] = v
+    rgba[4 * i + 3] = 255
+  }
+  return readTallies(rgba, w, rows)
+}
+
+test('真實照片：筆記本上的 3 個正字（整張）', { skip: noPhotos }, () => {
+  for (const [name, w, h] of [['notebook-720.gray.gz', 540, 720], ['notebook-1080.gray.gz', 810, 1080]]) {
+    const r = photo(name, w, h)
+    // 15 畫正字 + 左上角紙邊 1 個真的墨跡記號（不符筆順，標為待確認）
+    assert.equal(r.total, 16, name)
+    assert.equal(r.complete, 3, name)
+    assert.equal(r.uncertain, 1, name)
+  }
+})
+
+test('真實照片：框選避開紙邊記號後為 15 票', { skip: noPhotos }, () => {
+  for (const [name, w, h] of [['notebook-720.gray.gz', 540, 720], ['notebook-1080.gray.gz', 810, 1080]]) {
+    const r = photo(name, w, h, Math.round(h * 0.08))
+    assert.equal(r.total, 15, name)
+    assert.equal(r.complete, 3, name)
+    assert.equal(r.uncertain, 0, name)
+  }
+})

@@ -1,0 +1,27 @@
+node_modules/
+dist/
+
+# 圖片、影片一律不進版本控制
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.heic
+*.heif
+*.bmp
+*.tif
+*.tiff
+*.svg
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.JPG
+*.JPEG
+*.PNG
+*.HEIC
+
+# 照片的像素資料（測試用，內容就是照片）；說明檔保留
+tests/photos/*
+!tests/photos/README.md
