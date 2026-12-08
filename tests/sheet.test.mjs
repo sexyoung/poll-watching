@@ -77,3 +77,25 @@ test('真實照片：新聞照片中的記票紙（紙張彎曲、手臂遮擋�
   assert.ok(r.columns[0].warnings.length > 0)
   assert.ok(r.columns[1].warnings.length > 0)
 })
+
+for (const sample of [
+  { file: 'field-clear', width: 1200, height: 1600, corners: [[81,324],[716,293],[743,757],[88,799]], votes: [1,1,50,0,73,0,5], minCorrect: 138 },
+  { file: 'field-faint', width: 559, height: 549, corners: [[140,304],[628,301],[647,686],[143,704]], votes: [0,0,27,0,81,2,4], minCorrect: 132 },
+]) {
+  const path = new URL(`./photos/${sample.file}.rgba.gz`, import.meta.url)
+  test(`現場照片逐格辨識：${sample.file}`, { skip: !existsSync(path) && '缺少本機照片素材' }, () => {
+    const data = new Uint8ClampedArray(gunzipSync(readFileSync(path)))
+    const scale = sample.width / 720
+    const quad = sample.corners.map(([x, y]) => ({ x: x * scale, y: y * scale }))
+    const { columns } = readSheet({ ...sample, data }, quad, sample.votes.length)
+    let correct = 0
+    for (const [i, col] of columns.entries()) {
+      for (const cell of col.cells) {
+        const expected = Math.max(0, Math.min(5, sample.votes[i] - cell.index * 5))
+        if (cell.count === expected) correct++
+      }
+      if (sample.votes[i] === 0) assert.equal(col.observedSum, 0)
+    }
+    assert.ok(correct >= sample.minCorrect, `${correct}/140`)
+  })
+}

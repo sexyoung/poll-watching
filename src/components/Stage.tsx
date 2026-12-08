@@ -3,7 +3,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { CORNER_NAMES, orderCorners, type Rect } from '../geometry'
 import { thumbOf, type Frame } from '../capture'
-import { THUMB_WIDTH, estimateShift } from '../track'
+import { THUMB_WIDTH, estimateMotion } from '../track'
 import type { FreeFrame } from '../recognizer'
 import type { Point, SheetReading } from '../sheet'
 
@@ -140,22 +140,27 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
   if (!shown) return
   const { r: reading, rect: readingRect, scale: readingScale } = shown
 
-  // 手晃動：估計辨識那一刻到現在畫面平移了多少，標示框跟著移動
-  let shiftX = 0, shiftY = 0
+  ctx.save()
   if (live && shown.thumb) {
-    const s = estimateShift(shown.thumb, thumbOf(f))
-    shiftX = s.dx * w / THUMB_WIDTH
-    shiftY = s.dy * w / THUMB_WIDTH
+    const motion = estimateMotion(shown.thumb, thumbOf(f))
+    const scale = w / THUMB_WIDTH
+    ctx.translate(w / 2 + motion.dx * scale, h / 2 + motion.dy * scale)
+    ctx.rotate(motion.angle)
+    ctx.translate(-w / 2, -h / 2)
+  }
+  ctx.translate(readingRect.x, readingRect.y)
+  if (shown.skew) {
+    const { angle, cx, cy, rx, ry } = shown.skew
+    ctx.translate(cx / readingScale, cy / readingScale)
+    ctx.rotate(angle)
+    ctx.translate(-rx / readingScale, -ry / readingScale)
   }
   const map = (b: { x0: number; y0: number; x1: number; y1: number }) => ({
-    x: readingRect.x + b.x0 / readingScale + shiftX,
-    y: readingRect.y + b.y0 / readingScale + shiftY,
+    x: b.x0 / readingScale,
+    y: b.y0 / readingScale,
     w: (b.x1 - b.x0 + 1) / readingScale,
     h: (b.y1 - b.y0 + 1) / readingScale,
   })
-  ctx.lineWidth = 1.5 * px
-  ctx.strokeStyle = 'rgba(160, 170, 170, 0.85)'
-  for (const line of reading.ruledLines) { const r = map(line); ctx.strokeRect(r.x, r.y, r.w, r.h) }
   for (const s of reading.strokes) {
     const r = map(s)
     ctx.fillStyle = s.orientation === 'h' ? 'rgba(40, 170, 90, 0.5)' : 'rgba(60, 140, 240, 0.5)'
@@ -164,19 +169,21 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
   ctx.font = `700 ${Math.round(14 * px)}px Inter, system-ui, sans-serif`
   ctx.textBaseline = 'bottom'
   for (const g of reading.glyphs) {
+    if (!g.valid) continue
     const r = map(g)
     const pad = 3 * px
-    const color = g.valid ? '#2e9e5b' : '#f08a24'
+    const color = g.count === 5 ? '#2e9e5b' : '#f08a24'
     ctx.strokeStyle = color
-    ctx.lineWidth = (g.valid ? 1.5 : 3) * px
+    ctx.lineWidth = 1.5 * px
     ctx.strokeRect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad)
-    const label = g.valid ? String(g.count) : `${g.count}?`
+    const label = String(g.count)
     const tw = ctx.measureText(label).width + 8 * px
     ctx.fillStyle = color
     ctx.fillRect(r.x - pad, r.y - pad - 18 * px, tw, 18 * px)
     ctx.fillStyle = 'white'
     ctx.fillText(label, r.x - pad + 4 * px, r.y - pad - 2 * px)
   }
+  ctx.restore()
 }
 
 function drawSheet(ctx: CanvasRenderingContext2D, px: number, corners: Point[], dragging: number | null, sheet: SheetReading | null) {

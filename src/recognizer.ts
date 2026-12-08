@@ -1,12 +1,13 @@
 // 辨識排程：把影格送到背景執行緒（worker.ts），收回結果後做跨影格投票（vote.ts）。
 // 一次只送一張；即時模式下做完馬上拍下一張（不必固定等待）。不依賴 React，方便單獨理解與測試。
-import { readTallies, type TallyReading } from './vision'
+import { readUpright, type Skew } from "./upright.ts"
+import type { TallyReading } from './vision'
 import { readSheet, type ColumnReading, type Quad, type SheetReading } from './sheet'
 import { Voter, isSteady } from './vote'
 import type { Capture, FreeMeta, SheetMeta } from './capture'
 import type { Job, Result } from './worker'
 
-export interface FreeFrame extends FreeMeta { r: TallyReading }
+export interface FreeFrame extends FreeMeta { r: TallyReading; skew: Skew | null }
 /** 自由計數的顯示結果：frame 是「讀數等於多數決結果」的最新一張，畫面標示跟數字一致 */
 export interface FreeView { frame: FreeFrame; steady: boolean }
 export interface SheetView { sheet: SheetReading; steady: boolean }
@@ -73,12 +74,14 @@ export class Recognizer {
     this.pending.set(id, { gen: this.generation, live: c.live, ...('free' in c ? { free: c.free } : { sheet: c.sheet }) })
     this.busy = true
     if (this.worker) {
-      this.worker.postMessage(job, [job.data.buffer])
+      const buffers = [job.data.buffer]
+      if (job.kind === 'free' && job.detail) buffers.push(job.detail.data.buffer)
+      this.worker.postMessage(job, buffers)
       return
     }
     const t0 = performance.now()
     const result: Result = job.kind === 'free'
-      ? { id, kind: 'free', reading: readTallies(job.data, job.width, job.height), ms: 0 }
+      ? { id, kind: 'free', ...readUpright(job.data, job.width, job.height, { maxIncomplete: 1, wholeFrame: job.wholeFrame }, job.detail), ms: 0 }
       : { id, kind: 'sheet', sheet: readSheet({ data: job.data, width: job.width, height: job.height }, job.quad, job.columns), ms: 0 }
     result.ms = performance.now() - t0
     setTimeout(() => this.receive(result))
@@ -89,7 +92,7 @@ export class Recognizer {
     this.pending.delete(result.id)
     this.busy = false
     if (meta && meta.gen === this.generation) {
-      if (result.kind === 'free' && meta.free) this.showFree(result.reading, meta.free, meta.live)
+      if (result.kind === 'free' && meta.free) this.showFree(result.reading, result.skew, meta.free, meta.live)
       if (result.kind === 'sheet' && meta.sheet) this.showSheet(result.sheet, meta.sheet, meta.live)
     }
     if (this.running || this.again) {
@@ -99,8 +102,8 @@ export class Recognizer {
     }
   }
 
-  private showFree(r: TallyReading, meta: FreeMeta, live: boolean) {
-    const frame: FreeFrame = { r, ...meta }
+  private showFree(r: TallyReading, skew: Skew | null, meta: FreeMeta, live: boolean) {
+    const frame: FreeFrame = { r, skew, ...meta }
     if (!live) {
       this.voter.clear()
       this.onFree({ frame, steady: true })

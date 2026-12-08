@@ -118,7 +118,7 @@ test('真實照片：筆記本上的 3 個正字（整張）', { skip: noPhotos 
   for (const [name, w, h] of [['notebook-720.gray.gz', 540, 720], ['notebook-1080.gray.gz', 810, 1080]]) {
     const r = photo(name, w, h)
     // 15 畫正字 + 左上角紙邊 1 個真的墨跡記號（不符筆順，標為待確認）
-    assert.equal(r.total, 16, name)
+    assert.equal(r.total, 15, name)
     assert.equal(r.complete, 3, name)
     assert.equal(r.uncertain, 1, name)
   }
@@ -131,4 +131,32 @@ test('真實照片：框選避開紙邊記號後為 15 票', { skip: noPhotos },
     assert.equal(r.complete, 3, name)
     assert.equal(r.uncertain, 0, name)
   }
+})
+
+test('螢幕邊角的 L 型線段不是正字的前兩畫', () => {
+  const sheet = new Sheet(320, 220)
+  sheet.line(40, 40, 130, 40, { r: 2.5 })
+  sheet.line(40, 40, 40, 125, { r: 2.5 })
+  assert.equal(read(sheet).total, 0)
+})
+
+test('未完成字超過候選人數時，不讓可疑殘字灌高票數', () => {
+  const sheet = new Sheet(440, 210)
+  sheet.tally(25, 45, 80, 5)
+  sheet.tally(160, 45, 80, 4)
+  sheet.tally(295, 45, 80, 4)
+  const count = limit => readTallies(sheet.data, sheet.width, sheet.height, { maxIncomplete: limit })
+  assert.equal(count(1).total, 5)
+  assert.equal(count(2).total, 13)
+  assert.equal(count(1).uncertain, 2)
+})
+
+test('全畫面的單橫需要相鄰正字佐證，書寫區可從第一筆開始', () => {
+  const sheet = new Sheet(320, 200)
+  sheet.tally(160, 40, 80, 1)
+  const read = wholeFrame => readTallies(sheet.data, sheet.width, sheet.height, { wholeFrame, maxIncomplete: 1 })
+  assert.equal(read(true).total, 0)
+  assert.equal(read(false).total, 1)
+  sheet.tally(60, 40, 80, 5)
+  assert.equal(read(true).total, 6)
 })

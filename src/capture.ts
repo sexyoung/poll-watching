@@ -8,7 +8,7 @@ import type { Job } from './worker'
 // 實測：原子筆在手機畫面中常只有 2～3 px 粗，720 時跟 1 px 的筆記本格線很難分開，所以用 960。
 export const MAX_SIDE = 960
 // 記票紙模式：每格要夠大才看得清楚，所以取樣解析度比自由模式高。
-export const SHEET_MAX_SIDE = 1600
+export const SHEET_MAX_SIDE = 2560
 
 export interface Frame { img: CanvasImageSource; w: number; h: number }
 
@@ -43,7 +43,9 @@ export function thumbOf({ img, w, h }: Frame): Pyramid {
 export function captureFree(frame: Frame, roi: Rect | null, live: boolean): Capture {
   const rect = roi ?? { x: 0, y: 0, w: frame.w, h: frame.h }
   const scale = Math.min(1, MAX_SIDE / Math.max(rect.w, rect.h))
-  const job = { kind: 'free' as const, ...grab(frame.img, rect.x, rect.y, rect.w, rect.h, scale) }
+  const detailScale = Math.min(1, 1920 / Math.max(rect.w, rect.h))
+  const detail = detailScale > 1.15 * scale ? grab(frame.img, rect.x, rect.y, rect.w, rect.h, detailScale) : undefined
+  const job = { kind: 'free' as const, wholeFrame: !roi, detail, ...grab(frame.img, rect.x, rect.y, rect.w, rect.h, scale) }
   return { job, free: { rect, scale, thumb: live ? thumbOf(frame) : null }, live }
 }
 

@@ -10,6 +10,7 @@
 //   本張票數 = 5 ×（最後有字的格子之前的格數）＋ 最後一格的畫數
 // 看到的格子跟這個規則對不上時（中間某格不到 5 畫、中間有空格、被擋住），提示人工確認。
 
+import { matchCellStrokes } from './cell-strokes.ts'
 import { readTallies } from './vision.ts'
 
 export interface Point { x: number; y: number }
@@ -115,10 +116,12 @@ export function fitGrid(img: Image, quad: Quad, columns: number): Grid {
 
   // 每一段：直線 i 在第 j 列的位移，橫線 j 在第 i 小欄的位移。
   const fit = (mode: 'red' | 'dark') => {
+    // 搜尋太遠會把字的上橫、或隔壁紙條的陰影誤認為格線。
+    const radius = mode === 'dark' ? 0.18 : 0.22
     const vert = Array.from({ length: K + 1 }, (_, i) => Array.from({ length: ROWS }, (_, j) =>
-      search(true, i * du, (j + 0.15) * dv, (j + 0.85) * dv, 0.4 * du, mode)))
+      search(true, i * du, (j + 0.15) * dv, (j + 0.85) * dv, radius * du, mode)))
     const horz = Array.from({ length: ROWS + 1 }, (_, j) => Array.from({ length: K }, (_, i) =>
-      search(false, j * dv, (i + 0.15) * du, (i + 0.85) * du, 0.4 * dv, mode)))
+      search(false, j * dv, (i + 0.15) * du, (i + 0.85) * du, radius * dv, mode)))
     return { vert, horz }
   }
   let segs = fit('red')
@@ -219,9 +222,11 @@ export function cellPatch(img: Image, cell: (s: number, t: number) => Point): Ui
 
 /** 數一格裡的正字畫數。 */
 export function countCell(img: Image, cell: (s: number, t: number) => Point): number | null {
-  const r = readTallies(cellPatch(img, cell), PATCH, PATCH, { minStrokeLength: PATCH * 0.2, borderLinesOnly: 0.15 })
+  const patch = cellPatch(img, cell)
+  const r = readTallies(patch, PATCH, PATCH, { minStrokeLength: PATCH * 0.2, borderLinesOnly: 0.15, maxIncomplete: 1 })
   if (r.tooDark || r.occluded) return null
-  return r.total
+  if (r.total >= 2 && r.glyphs.length === 1) return r.total
+  return matchCellStrokes(patch, PATCH)
 }
 
 export function readSheet(img: Image, quad: Quad, columns: number, grid = fitGrid(img, quad, columns)): SheetReading {

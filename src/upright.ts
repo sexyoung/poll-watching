@@ -2,6 +2,7 @@
 //
 // 辨識本身只容許筆畫傾斜約 16°；而且斜的字用正的框圍，框會比字大很多、跟鄰近的字重疊，
 // 上下兩個字容易被併成一個。轉正之後這些問題都消失，畫面標示再轉回原本的角度。
+import { distantGlyphs, type DetailFrame } from "./distant.ts"
 import { binarize, readTallies, type ReadOptions, type TallyReading } from './vision.ts'
 
 /** 傾斜超過這個角度才轉正（小角度辨識本身就能處理，不必多花時間） */
@@ -49,7 +50,7 @@ export function estimateSkew(data: Uint8ClampedArray, width: number, height: num
       xs.push(x - w / 2); ys.push(y - h / 2)
     }
   }
-  if (xs.length < 200) return 0
+  if (xs.length < 32) return 0
   // 點太多時抽樣（固定間隔，結果穩定）
   const step = Math.max(1, Math.floor(xs.length / 20000))
   const diag = Math.ceil(Math.hypot(w, h)) + 2
@@ -125,9 +126,37 @@ export function rotateUpright(data: Uint8ClampedArray, width: number, height: nu
 }
 
 /** 先轉正再辨識。回傳的框位於轉正後的座標；skew 為 null 表示沒有轉（座標就是原圖座標）。 */
-export function readUpright(data: Uint8ClampedArray, width: number, height: number, options: ReadOptions = {}): { reading: TallyReading; skew: Skew | null } {
+export function readUpright(data: Uint8ClampedArray, width: number, height: number, options: ReadOptions = {}, detail?: DetailFrame): { reading: TallyReading; skew: Skew | null } {
   const deg = estimateSkew(data, width, height)
-  if (Math.abs(deg) < MIN_SKEW_DEG) return { reading: readTallies(data, width, height, options), skew: null }
-  const r = rotateUpright(data, width, height, deg * Math.PI / 180)
-  return { reading: readTallies(r.data, r.width, r.height, { ...options, valid: r.valid }), skew: r.skew }
+  const angle = Math.abs(deg) < MIN_SKEW_DEG ? 0 : deg * Math.PI / 180
+  const upright = angle ? rotateUpright(data, width, height, angle) : null
+  const reading = upright
+    ? readTallies(upright.data, upright.width, upright.height, { ...options, valid: upright.valid })
+    : readTallies(data, width, height, options)
+  const skew = upright?.skew ?? null
+  if (detail && !reading.tooDark) {
+    const rotated = angle ? rotateUpright(detail.data, detail.width, detail.height, angle) : null
+    const source = rotated ?? detail
+    const scale = width / detail.width
+    const ox = (upright?.width ?? width) / 2 - source.width * scale / 2
+    const oy = (upright?.height ?? height) / 2 - source.height * scale / 2
+    const map = <T extends { x0: number; y0: number; x1: number; y1: number }>(box: T) => ({
+      ...box, x0: ox + scale * box.x0, y0: oy + scale * box.y0,
+      x1: ox + scale * box.x1, y1: oy + scale * box.y1,
+    })
+    for (const g of distantGlyphs(source.data, source.width, source.height, rotated?.valid)) {
+      const box = map(g)
+      // 已辨識的同一個字只算一次，小圖中的殘字則由完整五畫取代。
+      reading.glyphs = reading.glyphs.filter(old => {
+        const cx = (old.x0 + old.x1) / 2, cy = (old.y0 + old.y1) / 2
+        return cx < box.x0 - 1 || cx > box.x1 + 1 || cy < box.y0 - 1 || cy > box.y1 + 1
+      })
+      reading.glyphs.push({ ...box, strokes: g.strokes.map(map) })
+    }
+    reading.strokes = reading.glyphs.filter(g => g.valid).flatMap(g => g.strokes)
+    reading.total = reading.strokes.length
+    reading.complete = reading.glyphs.filter(g => g.valid && g.count === 5).length
+    reading.uncertain = reading.glyphs.filter(g => !g.valid).length
+  }
+  return { reading, skew }
 }

@@ -87,3 +87,50 @@ export function estimateShift(from: Pyramid, to: Pyramid, maxShift = 0.2): { dx:
     dy: by + sub(cost(a, b, bx, by - 1), c0, cost(a, b, bx, by + 1)),
   }
 }
+
+/** 從辨識影格直接對齊當前影格；旋轉中心是整幅影像中心，避免逐幀累積漂移。 */
+export function estimateMotion(from: Pyramid, to: Pyramid) {
+  const shift = estimateShift(from, to)
+  const a = from.levels[1], b = to.levels[1]
+  if (a.w !== b.w || a.h !== b.h) return { dx: 0, dy: 0, angle: 0 }
+  const cx = (a.w - 1) / 2, cy = (a.h - 1) / 2
+  // 固定取樣點，略過無紋理區。亮度在目標影格做雙線性取樣，移動不到一個像素也可比對。
+  const points: number[] = []
+  for (let y = 2; y < a.h - 2; y += 3) for (let x = 2; x < a.w - 2; x += 3) {
+    const i = y * a.w + x
+    if (Math.abs(a.px[i]) > 10 || Math.abs(a.px[i-1] - a.px[i+1]) + Math.abs(a.px[i-a.w] - a.px[i+a.w]) >= 6) points.push(i)
+  }
+  if (points.length < 12) return { ...shift, angle: 0 }
+  function error(dx: number, dy: number, angle: number) {
+    const c = Math.cos(angle), s = Math.sin(angle)
+    let sum = 0, used = 0
+    for (const i of points) {
+      const x = i % a.w - cx, y = Math.floor(i / a.w) - cy
+      const u = cx + dx + c*x - s*y, v = cy + dy + s*x + c*y
+      if (u < 0 || v < 0 || u >= b.w-1 || v >= b.h-1) continue
+      const ix = Math.floor(u), iy = Math.floor(v), j = iy*b.w + ix
+      const fx = u-ix, fy = v-iy
+      const val = (1-fy)*((1-fx)*b.px[j] + fx*b.px[j+1]) + fy*((1-fx)*b.px[j+b.w] + fx*b.px[j+b.w+1])
+      sum += Math.min(60, Math.abs(a.px[i] - val))
+      used++
+    }
+    return used >= points.length * 0.65 ? sum / used : Infinity
+  }
+  let dx = shift.dx / 2, dy = shift.dy / 2, angle = 0
+  let best = error(dx, dy, angle)
+  // 大幅轉動時，單純平移的起點可能鎖到相鄰格線，也從畫面中心試一次。
+  for (const theta of [-4, 0, 4]) for (const x of [-2, 0, 2]) for (const y of [-2, 0, 2]) {
+    const radians = theta * Math.PI / 180
+    const score = error(x, y, radians)
+    if (score < best) { best = score; angle = radians; dx = x; dy = y }
+  }
+  for (const step of [4, 2, 1, 0.5]) {
+    const baseX = dx, baseY = dy, baseAngle = angle
+    for (const da of [-1, 0, 1]) for (const sy of [-1, 0, 1]) for (const sx of [-1, 0, 1]) {
+      const x = baseX + sx*step/2, y = baseY + sy*step/2, theta = baseAngle + da*step*Math.PI/180
+      const score = error(x, y, theta)
+      if (score < best) { best = score; dx = x; dy = y; angle = theta }
+    }
+  }
+  return { dx: dx * 2, dy: dy * 2, angle }
+}

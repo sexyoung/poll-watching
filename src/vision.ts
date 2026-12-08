@@ -1,11 +1,11 @@
 // 正字筆畫辨識
 //
-// 每一畫就是一票，所以不必辨認整個「正」字，只要數出畫面中所有橫畫與豎畫：
+// 每一畫就是一票，所以不必辨認整個「正」字，也能辨認尚未寫完的正字：
 //   1 畫 = 1 橫         2 畫 = 1 橫 1 豎       3 畫 = 2 橫 1 豎
 //   4 畫 = 2 橫 2 豎    5 畫 = 3 橫 2 豎
 // 流程：自適應二值化 → 估計筆畫粗細 → 以多個角度的直線結構元素做形態學開運算，
 // 分出橫畫與豎畫 → 連通元件即為筆畫 → 合併斷筆、排除格線與遮擋 → 依位置分組成字，
-// 檢查每組是否為合法的筆順前綴（不合法者標示為「待確認」，但仍計入總數）。
+// 檢查每組是否為合法的筆順前綴（不合法者標示為「待確認」，不計入總數）。
 
 export type Orientation = 'h' | 'v'
 
@@ -23,7 +23,7 @@ export interface Stroke extends Box {
 export interface Glyph extends Box {
   strokes: Stroke[]
   count: number
-  /** 橫豎數量符合「正」字的筆順前綴 */
+  /** 筆畫數量及相對位置符合「正」字的筆順前綴 */
   valid: boolean
 }
 
@@ -571,6 +571,9 @@ export interface ReadOptions {
    * 格線只會因為對位誤差出現在邊緣；格子中間只有一條「一」時，它橫跨整格，看起來跟格線一樣，不能擦。
    */
   borderLinesOnly?: number
+  /** 單一候選人只有一個未完成的字。超出此數量時，不猜哪些殘字是真的。 */
+  maxIncomplete?: number
+  wholeFrame?: boolean
   /** 有效像素遮罩（1 = 原圖內）。轉正後四角是補出來的，那裡的墨跡一律不算。 */
   valid?: Uint8Array
 }
@@ -645,10 +648,26 @@ export function readTallies(data: Uint8ClampedArray, width: number, height: numb
     strokes.push(s)
   }
 
-  const glyphs = groupGlyphs(strokes, t)
+  const grouped = groupGlyphs(strokes, t)
+  const ambiguous = grouped.filter(g => g.valid && g.count < 5).length > (options.maxIncomplete ?? Infinity)
+  if (options.wholeFrame) {
+    const complete = grouped.filter(g => g.valid && g.count === 5)
+    for (const g of grouped) {
+      if (!g.valid || g.count !== 1) continue
+      // 第一筆需與鄰近正字的上橫大小、書寫行位置相符。
+      g.valid = complete.some(ref => {
+        const width = ref.x1 - ref.x0 + 1
+        const gap = Math.max(g.x0 - ref.x1, ref.x0 - g.x1)
+        return gap >= 0 && gap <= width && Math.abs(g.y0 - ref.y0) <= 0.25 * (ref.y1 - ref.y0) &&
+          g.strokes[0].length >= 0.45 * width && g.strokes[0].length <= 1.3 * width
+      })
+    }
+  }
+  const glyphs = grouped.map(g => ambiguous && g.valid && g.count < 5 ? { ...g, valid: false } : g)
+  const accepted = glyphs.filter(g => g.valid).flatMap(g => g.strokes)
   return {
-    total: strokes.length,
-    strokes,
+    total: accepted.length,
+    strokes: accepted,
     glyphs,
     uncertain: glyphs.filter(g => !g.valid).length,
     complete: glyphs.filter(g => g.valid && g.count === 5).length,
@@ -659,14 +678,34 @@ export function readTallies(data: Uint8ClampedArray, width: number, height: numb
   }
 }
 
-function makeGlyph(strokes: Stroke[]): Glyph {
+function makeGlyph(strokes: Stroke[], t: number): Glyph {
   const box = strokes.reduce<Box>((b, s) => union(b, s), strokes[0])
-  const h = strokes.filter(s => s.orientation === 'h').length
-  const v = strokes.length - h
-  return { ...box, strokes, count: strokes.length, valid: VALID_PREFIXES.has(`${h},${v}`) }
+  const cy = (s: Stroke) => (s.y0 + s.y1) / 2
+  const cx = (s: Stroke) => (s.x0 + s.x1) / 2
+  const hs = strokes.filter(s => s.orientation === 'h').sort((a, b) => cy(a) - cy(b))
+  const vs = strokes.filter(s => s.orientation === 'v').sort((a, b) => cx(b) - cx(a))
+  let valid = VALID_PREFIXES.has(`${hs.length},${vs.length}`)
+  const [top, middle, bottom] = hs
+  const [stem, left] = vs
+  if (valid && stem) {
+    const pad = Math.max(2 * t, 0.16 * stem.length)
+    const spans = (h: Stroke, v: Stroke) => cx(v) >= h.x0 - pad && cx(v) <= h.x1 + pad
+    // 中豎從上橫的中間附近往下，排除螢幕角落的 L 型邊框。
+    valid = Math.abs(cx(stem) - cx(top)) <= 0.33 * top.length &&
+      Math.abs(cy(top) - stem.y0) <= pad && stem.y1 > cy(top) + t &&
+      stem.length >= 0.45 * top.length && stem.length <= 2.1 * top.length
+    if (middle) valid &&= spans(middle, stem) && cx(middle) >= cx(stem) - t &&
+      cy(middle) >= cy(top) + Math.max(t, 0.2 * stem.length) && cy(middle) <= stem.y1 + pad
+    if (left) valid &&= cx(left) < cx(stem) - t && cx(left) >= top.x0 - pad &&
+      Math.abs(left.y0 - cy(middle)) <= pad && left.y1 > cy(middle) + t
+    if (bottom) valid &&= spans(bottom, stem) && spans(bottom, left) &&
+      cy(bottom) > cy(middle) + t && Math.abs(cy(bottom) - stem.y1) <= pad &&
+      Math.abs(cy(bottom) - left.y1) <= pad
+  }
+  return { ...box, strokes, count: strokes.length, valid }
 }
 
-/** 依位置把筆畫分組成字，只用來顯示與檢查筆順，不影響總數。 */
+/** 依位置把筆畫分組，辨識正字及其筆順前綴。 */
 function groupGlyphs(strokes: Stroke[], t: number): Glyph[] {
   const parent = strokes.map((_, i) => i)
   const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]))
@@ -681,22 +720,23 @@ function groupGlyphs(strokes: Stroke[], t: number): Glyph[] {
     const root = find(i)
     groups.set(root, [...(groups.get(root) ?? []), s])
   })
-  let glyphs = [...groups.values()].map(makeGlyph)
+  let glyphs = [...groups.values()].map(strokes => makeGlyph(strokes, t))
 
   // 寫到第 4 畫時，左下短豎還沒被底橫連起來，會單獨成一組：
   // 若它落在某個「2 橫 1 豎」字的範圍內、且在中豎左側，就歸入那個字。
   for (const lone of glyphs.filter(g => g.count === 1 && g.strokes[0].orientation === 'v')) {
     const cx = (lone.x0 + lone.x1) / 2, cy = (lone.y0 + lone.y1) / 2
     const host = glyphs.find(g => {
-      if (g === lone) return false
+      if (g === lone || !g.valid) return false
       const h = g.strokes.filter(s => s.orientation === 'h').length
       const vs = g.strokes.filter(s => s.orientation === 'v')
       if (h !== 2 || vs.length !== 1) return false
-      return cx >= g.x0 - t && cx < (vs[0].x0 + vs[0].x1) / 2 && cy >= g.y0 && cy <= g.y1 + 2 * t
+      return cx >= g.x0 - t && cx < (vs[0].x0 + vs[0].x1) / 2 && cy >= g.y0 && cy <= g.y1 + 2 * t &&
+        makeGlyph([...g.strokes, ...lone.strokes], t).valid
     })
     if (!host) continue
     glyphs = glyphs.filter(g => g !== lone && g !== host)
-    glyphs.push(makeGlyph([...host.strokes, ...lone.strokes]))
+    glyphs.push(makeGlyph([...host.strokes, ...lone.strokes], t))
   }
 
   // 手寫時筆畫常沒連在一起（例如上橫寫在中豎上方、留了空隙），同一個字會被拆成兩組。
@@ -714,7 +754,7 @@ function groupGlyphs(strokes: Stroke[], t: number): Glyph[] {
       for (let j = i + 1; j < glyphs.length; j++) {
         const a = glyphs[i], b = glyphs[j]
         if (a.count + b.count > 5 || !near(a, b)) continue
-        const combined = makeGlyph([...a.strokes, ...b.strokes])
+        const combined = makeGlyph([...a.strokes, ...b.strokes], t)
         if (!combined.valid) continue
         glyphs = glyphs.filter(g => g !== a && g !== b)
         glyphs.push(combined)
