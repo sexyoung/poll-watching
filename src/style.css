@@ -19,7 +19,7 @@ html, body, #app { touch-action: none; -webkit-user-select: none; user-select: n
 button, label { touch-action: manipulation; }
 /* 需要捲動的地方只開放單指捲動 */
 .cards { touch-action: pan-x; }
-#helpPanel { touch-action: pan-y; }
+#helpPanel, #rolePanel { touch-action: pan-y; }
 [hidden] { display: none !important; }
 button, label { font: inherit; color: inherit; }
 
@@ -33,7 +33,7 @@ button, label { font: inherit; color: inherit; }
 #video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 /* 浮在畫面上的玻璃質感元件 */
-.tools, .hud, .sheet, #toast, #helpPanel {
+.tools, .hud, .sheet, #toast, #helpPanel, #rolePanel {
   position: absolute; z-index: 2;
   background: var(--glass); border: 1px solid var(--line);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -151,6 +151,7 @@ button, label { font: inherit; color: inherit; }
 .pill[data-tone="bad"] { background: #a5312a; color: #ffe8e5; }
 #empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px;
   background: radial-gradient(#1b2d26 1px, transparent 1px) 0 0 / 18px 18px; }
+#empty.covered > * { visibility: hidden; } /* 選模式時不要透出底下的按鈕 */
 #empty p { margin: 0; font-size: 13px; color: #8fa89b; }
 .shutter { width: 72px; height: 72px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer;
   background: var(--glass); color: var(--accent); display: grid; place-items: center; transition: background .15s; }
@@ -166,6 +167,29 @@ button, label { font: inherit; color: inherit; }
 #helpPanel { top: calc(12px + var(--safe-t)); max-height: calc(100% - 90px); overflow: auto; left: calc(12px + var(--safe-l)); width: min(380px, calc(100% - 24px)); padding: 18px 20px; border-radius: 16px; font-size: 14px; line-height: 1.6; z-index: 3; }
 #helpPanel h2 { font-size: 14px; margin: 0 0 6px; color: var(--accent); }
 #helpPanel ul { margin: 0 0 14px; padding-left: 18px; color: #d3e1d8; }
+/* 使用模式 */
+#rolePanel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
+  padding: 18px 20px; border-radius: 16px; font-size: 14px; line-height: 1.55; z-index: 5; display: grid; gap: 10px;
+  background: rgba(13, 23, 20, 0.92); }
+#rolePanel h2 { font-size: 14px; margin: 0; color: var(--accent); }
+#rolePanel .roles { display: grid; gap: 8px; }
+#rolePanel .role { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--line); background: rgba(255,255,255,.04); }
+#rolePanel .role.picked { border-color: var(--accent); background: rgba(224,246,186,.1); }
+#rolePanel .role-icon { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: rgba(255,255,255,.08); color: #eef5ef; }
+#rolePanel .role.picked .role-icon { background: var(--accent); color: #12261e; }
+#rolePanel .role-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#rolePanel .role-text { display: grid; gap: 2px; }
+#rolePanel .role-text b em { font-style: normal; font-weight: 600; font-size: 11px; margin-left: 6px; padding: 1px 6px; border-radius: 99px;
+  background: rgba(255,255,255,.12); color: #c3d0c8; vertical-align: 2px; }
+#rolePanel .role-text > span { font-size: 13px; color: #b9cbbf; }
+#rolePanel .note { margin: 0; font-size: 12px; color: #8fa89b; }
+#rolePanel .actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 2px; }
+#rolePanel .text { border: 0; background: none; color: #b9cbbf; padding: 9px 12px; cursor: pointer; font-size: 14px; }
+#rolePanel .primary:disabled { background: rgba(255,255,255,.12); color: #8fa89b; cursor: default; }
+#roleBadge { border: 0; cursor: pointer; margin-top: 6px; }
+.ballot-hud { align-items: center; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: #c3d0c8; margin-bottom: 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }

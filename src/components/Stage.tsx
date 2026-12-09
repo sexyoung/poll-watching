@@ -8,7 +8,8 @@ import type { FreeFrame } from '../recognizer'
 import type { Point, SheetReading } from '../sheet'
 
 export interface Scene {
-  mode: 'free' | 'sheet'
+  /** ballot：亮票端，目前只顯示相機畫面，不能框選 */
+  mode: 'free' | 'sheet' | 'ballot'
   roi: Rect | null
   corners: Point[]
   free: FreeFrame | null
@@ -54,6 +55,7 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
       ctx.drawImage(img, 0, 0, w, h)
       const px = 1 / Math.max(0.01, fit(w, h).scale) // 一個螢幕像素等於多少影像像素
       const s = scene.current
+      if (s.mode === 'ballot') return
       if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.sheet)
       else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.free)
     }
@@ -81,6 +83,7 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
     latest.current.onTouch()
     event.currentTarget.setPointerCapture(event.pointerId)
     const s = scene.current
+    if (s.mode === 'ballot') return
     if (s.mode === 'sheet') {
       tapStart.current = previousTap.current = null
       // 點在角點附近：拖曳那個角；否則（還沒滿四個）新增一個角

@@ -1,11 +1,14 @@
 // 右下角主選單：平常只顯示一顆按鈕，點開才從下往上彈出功能；每個圖示左邊有文字說明（CSS 用 aria-label 顯示）。
 import { useEffect, useRef, type ReactNode } from 'react'
-import { CameraIcon, CameraOffIcon, CloseIcon, FrameIcon, GridIcon, HelpIcon, MenuIcon } from './Icons'
+import { CameraIcon, CameraOffIcon, CloseIcon, FrameIcon, GridIcon, HelpIcon, MenuIcon, SwapIcon } from './Icons'
 
 export interface MenuProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** 計數端才有自由計數／記票紙模式與重設範圍 */
+  counting: boolean
   sheetMode: boolean
+  roleLabel: string
   cameraOn: boolean
   cameraBusy: boolean
   canReset: boolean
@@ -13,6 +16,7 @@ export interface MenuProps {
   onToggleCamera: () => void
   onReset: () => void
   onHelp: () => void
+  onRole: () => void
 }
 
 function Item({ id, label, onClick, disabled, className, pressed, children }: {
@@ -61,13 +65,14 @@ export function Menu(p: MenuProps) {
   return (
     <nav ref={nav} className={`tools${p.open ? ' open' : ''}`} aria-label="功能">
       <div id="menuItems" className="menu-items" inert={!p.open}>
-        <Item id="mode" label={p.sheetMode ? '切換到自由計數模式' : '切換到記票紙模式'} className={p.sheetMode ? 'active' : undefined}
-          pressed={p.sheetMode} onClick={pick(p.onToggleMode)}><GridIcon /></Item>
+        <Item id="role" label={`使用模式：${p.roleLabel}`} onClick={pick(p.onRole)}><SwapIcon /></Item>
+        {p.counting && <Item id="mode" label={p.sheetMode ? '切換到自由計數模式' : '切換到記票紙模式'} className={p.sheetMode ? 'active' : undefined}
+          pressed={p.sheetMode} onClick={pick(p.onToggleMode)}><GridIcon /></Item>}
         <Item id="start" label={p.cameraOn ? '關閉相機' : '開啟相機'} className={p.cameraOn ? 'is-on' : undefined}
           disabled={p.cameraBusy} onClick={pick(p.onToggleCamera)}>
           <CameraIcon className="when-off" /><CameraOffIcon className="when-on" />
         </Item>
-        <Item id="reset" label={resetLabel} disabled={!p.canReset} onClick={pick(p.onReset)}><FrameIcon /></Item>
+        {p.counting && <Item id="reset" label={resetLabel} disabled={!p.canReset} onClick={pick(p.onReset)}><FrameIcon /></Item>}
         <Item id="help" label="說明" onClick={pick(p.onHelp)}><HelpIcon /></Item>
       </div>
       <button id="menu" className={`icon${p.open ? ' is-on' : ''}`} type="button" title="選單"

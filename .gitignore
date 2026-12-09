@@ -25,3 +25,5 @@ dist/
 # 照片的像素資料（測試用，內容就是照片）；說明檔保留
 tests/photos/*
 !tests/photos/README.md
+
+/graphify-out/

@@ -4,8 +4,11 @@ import { Menu } from './components/Menu'
 import { Hud } from './components/Hud'
 import { SheetPanel } from './components/SheetPanel'
 import { HelpPanel } from './components/HelpPanel'
+import { RolePanel } from './components/RolePanel'
+import { BallotHud } from './components/BallotHud'
 import { CameraIcon } from './components/Icons'
 import { useSheetSettings } from './hooks/useSheetSettings'
+import { ROLE_NAMES, useRole, type Role } from './hooks/useRole'
 import { Recognizer, type FreeView, type SheetView } from './recognizer'
 import { captureFree, captureSheet, type Frame } from './capture'
 import type { Rect } from './geometry'
@@ -29,6 +32,11 @@ export function App() {
   const [sheetView, setSheetView] = useState<SheetView | null>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const { settings, setColumns, stepSheetNo, sheetNoOf, columnName } = useSheetSettings()
+  const { role, setRole } = useRole()
+  const [roleOpen, setRoleOpen] = useState(true) // 每次進到畫面先確認使用模式（預選上次的模式）
+  const [roleCancelable, setRoleCancelable] = useState(false) // 剛進畫面時只能確認，之後從選單打開才能取消
+  // 計數端才辨識正字；單機模式與亮票端拍的是選票（選票辨識開發中）
+  const counting = role === 'tally'
 
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
@@ -41,7 +49,7 @@ export function App() {
   const state = useRef({ source, mode, roi, corners, columns: settings.columns })
   state.current = { source, mode, roi, corners, columns: settings.columns }
   const scene = useRef<Scene>(null!)
-  scene.current = { mode, roi, corners, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
+  scene.current = { mode: counting ? mode : 'ballot', roi, corners, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
 
   /** 目前要顯示／辨識的影像 */
   const frame = useCallback((): Frame | null => {
@@ -72,9 +80,9 @@ export function App() {
     rec.restart()
     setFreeView(null)
     setSheetView(null)
-    if (!source) { rec.stop(); return }
+    if (!source || !counting) { rec.stop(); return }
     rec.start()
-  }, [source, mode, roi, corners, settings.columns])
+  }, [source, counting, mode, roi, corners, settings.columns])
 
   // 提示訊息：有時效的（例如點卡片看原因）時間到自動消失
   useEffect(() => {
@@ -147,7 +155,15 @@ export function App() {
   }, [])
   useLayoutEffect(() => { if (source) syncVideoSize() }, [source, syncVideoSize])
 
+  const pickRole = (next: Role) => {
+    setRole(next)
+    setRoleOpen(false)
+    setMessage(null)
+  }
+  const openRole = () => { setHelpOpen(false); setRoleCancelable(true); setRoleOpen(true) }
+
   const toggleCamera = async () => {
+    if (!role) { openRole(); return }
     if (opening.current) return
     if (stream.current) {
       stopCamera()
@@ -216,7 +232,7 @@ export function App() {
   // 記票紙模式下，畫面只用卡片上方的空間，避免卡片蓋住要點的角
   const app = useRef<HTMLElement>(null)
   const panel = useRef<HTMLElement>(null)
-  const sheetVisible = mode === 'sheet' && !!source
+  const sheetVisible = counting && mode === 'sheet' && !!source
   useLayoutEffect(() => {
     if (!sheetVisible) return
     const layout = () => {
@@ -232,37 +248,41 @@ export function App() {
   }, [sheetVisible])
 
   // 畫面上只留必要的提示，讓使用者看到完整畫面
-  const toast: Message | null = message ?? (mode === 'free' && freeView?.frame.r.tooDark ? { text: '畫面太暗', tone: 'bad' } : null)
+  const toast: Message | null = message ?? (counting && mode === 'free' && freeView?.frame.r.tooDark ? { text: '畫面太暗', tone: 'bad' } : null)
 
   return (
     <main id="app" ref={app} className={sheetVisible ? (folded ? 'sheet-mode sheet-folded' : 'sheet-mode') : undefined}>
       <Stage visible={!!source} scene={scene} frame={frame}
-        onRoi={setRoi} onCorners={setCorners} onTouch={() => setHelpOpen(false)} />
+        onRoi={setRoi} onCorners={setCorners} onTouch={() => { setHelpOpen(false); if (roleCancelable) setRoleOpen(false) }} />
       <video id="video" ref={video} onResize={syncVideoSize} autoPlay muted playsInline />
 
       {/* 尚未開啟相機時：跟相機畫面同一個版面，只是沒有影像 */}
-      <section id="empty" hidden={!!source}>
+      <section id="empty" hidden={!!source} className={roleOpen ? 'covered' : undefined}>
         <button id="startBig" className="shutter" type="button" aria-label="開啟相機" disabled={cameraBusy} onClick={toggleCamera}>
           <CameraIcon />
         </button>
         <p>開啟相機</p>
+        <button id="roleBadge" className="pill" type="button" onClick={openRole}>{role ? `${ROLE_NAMES[role]}・切換` : '選擇使用模式'}</button>
       </section>
 
       <p id="toast" role="status" hidden={!toast} data-tone={toast?.tone}>{toast?.text}</p>
 
       <Menu open={menuOpen} onOpenChange={setMenuOpen}
+        counting={counting} roleLabel={role ? ROLE_NAMES[role] : '未選擇'} onRole={openRole}
         sheetMode={mode === 'sheet'} cameraOn={source?.kind === 'camera'} cameraBusy={cameraBusy}
         canReset={mode === 'sheet' ? corners.length > 0 : !!roi}
         onToggleMode={toggleMode} onToggleCamera={toggleCamera}
-        onReset={reset} onHelp={() => setHelpOpen(v => !v)} />
+        onReset={reset} onHelp={() => { setRoleOpen(false); setHelpOpen(v => !v) }} />
 
-      <Hud view={mode === 'free' && source ? freeView : null} />
+      <Hud view={counting && mode === 'free' && source ? freeView : null} />
+      {role && <BallotHud role={role} hidden={!source || counting} />}
 
       <SheetPanel ref={panel} hidden={!sheetVisible} folded={folded} onFold={() => setFolded(f => !f)}
         columns={settings.columns} onColumns={setColumns} sheetNoOf={sheetNoOf} onStepSheetNo={stepSheetNo}
         columnName={columnName} cornerCount={corners.length} view={sheetView} onCardInfo={cardInfo} />
 
       <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <RolePanel open={roleOpen} role={role} onPick={pickRole} onCancel={roleCancelable ? () => setRoleOpen(false) : undefined} />
     </main>
   )
 }
