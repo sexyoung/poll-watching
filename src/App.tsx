@@ -11,16 +11,14 @@ import { captureFree, captureSheet, type Frame } from './capture'
 import type { Rect } from './geometry'
 import type { Point } from './sheet'
 
-type Source = { kind: 'camera' } | { kind: 'photo'; bitmap: ImageBitmap }
+type Source = { kind: 'camera' }
 type Mode = 'free' | 'sheet'
 type Tone = 'info' | 'warn' | 'bad'
 interface Message { text: string; tone: Tone; ms?: number }
 
 export function App() {
   const [source, setSource] = useState<Source | null>(null)
-  const [frozen, setFrozen] = useState(false)
   const [mode, setMode] = useState<Mode>('free')
-  const [showOverlay, setShowOverlay] = useState(true)
   const [roi, setRoi] = useState<Rect | null>(null)
   const [corners, setCorners] = useState<Point[]>([]) // 影像座標，依點選順序
   const [menuOpen, setMenuOpen] = useState(false)
@@ -32,27 +30,22 @@ export function App() {
   const [message, setMessage] = useState<Message | null>(null)
   const { settings, setColumns, stepSheetNo, sheetNoOf, columnName } = useSheetSettings()
 
-  const live = source?.kind === 'camera' && !frozen
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
   const cameraSession = useRef(0)
   const opening = useRef(false)
   const videoSize = useRef<{ w: number; h: number } | null>(null)
-  const still = useRef<HTMLCanvasElement | null>(null) // 暫停畫面時保留當下影格
   const recognizer = useRef<Recognizer | null>(null)
 
   // 辨識與畫面繪製在 React 之外持續進行，從這兩個 ref 讀最新狀態
-  const state = useRef({ source, frozen, mode, roi, corners, columns: settings.columns, live })
-  state.current = { source, frozen, mode, roi, corners, columns: settings.columns, live }
+  const state = useRef({ source, mode, roi, corners, columns: settings.columns })
+  state.current = { source, mode, roi, corners, columns: settings.columns }
   const scene = useRef<Scene>(null!)
-  scene.current = { mode, live, roi, corners, showOverlay, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
+  scene.current = { mode, roi, corners, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
 
   /** 目前要顯示／辨識的影像 */
   const frame = useCallback((): Frame | null => {
-    const { source, frozen } = state.current
-    if (!source) return null
-    if (frozen) return still.current ? { img: still.current, w: still.current.width, h: still.current.height } : null
-    if (source.kind === 'photo') return { img: source.bitmap, w: source.bitmap.width, h: source.bitmap.height }
+    if (!state.current.source) return null
     const v = video.current
     return v && v.readyState >= 2 && v.videoWidth ? { img: v, w: v.videoWidth, h: v.videoHeight } : null
   }, [])
@@ -66,13 +59,13 @@ export function App() {
       const f = frame()
       if (!f) return null
       const s = state.current
-      return s.mode === 'sheet' ? captureSheet(f, s.corners, s.columns, s.live) : captureFree(f, s.roi, s.live)
+      return s.mode === 'sheet' ? captureSheet(f, s.corners, s.columns) : captureFree(f, s.roi)
     }
     recognizer.current = rec
     return () => { rec.dispose(); recognizer.current = null }
   }, [frame])
 
-  // 畫面來源、模式、範圍、角點、欄數改變：重新開始辨識（即時相機連續辨識；照片、暫停畫面辨識一次）
+  // 畫面來源、模式、範圍、角點、欄數改變：重新開始辨識
   useEffect(() => {
     const rec = recognizer.current
     if (!rec) return
@@ -80,12 +73,8 @@ export function App() {
     setFreeView(null)
     setSheetView(null)
     if (!source) { rec.stop(); return }
-    if (live) rec.start()
-    else { rec.stop(); rec.request() }
-  }, [source, live, mode, roi, corners, settings.columns])
-
-  // 換掉照片後才釋放舊照片（畫面已經不再使用它）
-  useEffect(() => () => { if (source?.kind === 'photo') source.bitmap.close() }, [source])
+    rec.start()
+  }, [source, mode, roi, corners, settings.columns])
 
   // 提示訊息：有時效的（例如點卡片看原因）時間到自動消失
   useEffect(() => {
@@ -100,7 +89,6 @@ export function App() {
     setFreeView(null)
     setSheetView(null)
     setSource(next)
-    setFrozen(false)
     setRoi(null)
     setCorners([])
     setMessage(null)
@@ -137,7 +125,7 @@ export function App() {
 
   const syncVideoSize = useCallback(() => {
     const v = video.current
-    if (!stream.current || state.current.frozen || !v?.videoWidth || !v.videoHeight) return
+    if (!stream.current || !v?.videoWidth || !v.videoHeight) return
     const prev = videoSize.current
     const w = v.videoWidth, h = v.videoHeight
     videoSize.current = { w, h }
@@ -157,7 +145,7 @@ export function App() {
       setCorners([])
     }
   }, [])
-  useLayoutEffect(() => { if (live) syncVideoSize() }, [live, syncVideoSize])
+  useLayoutEffect(() => { if (source) syncVideoSize() }, [source, syncVideoSize])
 
   const toggleCamera = async () => {
     if (opening.current) return
@@ -207,28 +195,6 @@ export function App() {
     } finally {
       if (session === cameraSession.current) { opening.current = false; setCameraBusy(false) }
     }
-  }
-
-  const openPhoto = async (file: File) => {
-    try {
-      const bitmap = await createImageBitmap(file)
-      stopCamera()
-      changeSource({ kind: 'photo', bitmap })
-    } catch {
-      setMessage({ text: '無法讀取這張照片，請換一張 JPG 或 PNG。', tone: 'bad' })
-    }
-  }
-
-  const toggleFreeze = () => {
-    if (source?.kind !== 'camera') return
-    if (!frozen) {
-      const v = video.current!
-      const c = still.current ?? (still.current = document.createElement('canvas'))
-      c.width = v.videoWidth
-      c.height = v.videoHeight
-      c.getContext('2d')!.drawImage(v, 0, 0)
-    }
-    setFrozen(!frozen)
   }
 
   const reset = () => (mode === 'sheet' ? setCorners([]) : setRoi(null))
@@ -286,10 +252,9 @@ export function App() {
 
       <Menu open={menuOpen} onOpenChange={setMenuOpen}
         sheetMode={mode === 'sheet'} cameraOn={source?.kind === 'camera'} cameraBusy={cameraBusy}
-        frozen={frozen} canFreeze={source?.kind === 'camera'}
-        canReset={mode === 'sheet' ? corners.length > 0 : !!roi} showOverlay={showOverlay}
-        onToggleMode={toggleMode} onToggleCamera={toggleCamera} onPhoto={openPhoto} onToggleFreeze={toggleFreeze}
-        onReset={reset} onToggleOverlay={() => setShowOverlay(v => !v)} onHelp={() => setHelpOpen(v => !v)} />
+        canReset={mode === 'sheet' ? corners.length > 0 : !!roi}
+        onToggleMode={toggleMode} onToggleCamera={toggleCamera}
+        onReset={reset} onHelp={() => setHelpOpen(v => !v)} />
 
       <Hud view={mode === 'free' && source ? freeView : null} />
 

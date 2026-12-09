@@ -160,3 +160,20 @@ test('全畫面的單橫需要相鄰正字佐證，書寫區可從第一筆開�
   sheet.tally(60, 40, 80, 5)
   assert.equal(read(true).total, 6)
 })
+
+// 筆記本上 18 個手寫正字（照片不進版本控制，沒有檔案時跳過）。
+// 這份字跡：左短豎比中短橫高、中豎沒碰到底橫、上橫跟中豎分開、上橫描兩次、起筆有小勾、細筆的短豎只有 1 px。
+const noEighteen = !existsSync(new URL('./photos/eighteen-540.rgb.gz', import.meta.url)) && '沒有照片測試資料（tests/photos/eighteen-*.rgb.gz）'
+test('真實照片：18 個手寫正字為 90 票（手機解析度）', { skip: noEighteen }, () => {
+  for (const [name, w, h] of [['eighteen-540.rgb.gz', 540, 720], ['eighteen-720.rgb.gz', 720, 960]]) {
+    const rgb = gunzipSync(readFileSync(new URL(`./photos/${name}`, import.meta.url)))
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      rgba[4 * i] = rgb[3 * i]; rgba[4 * i + 1] = rgb[3 * i + 1]; rgba[4 * i + 2] = rgb[3 * i + 2]; rgba[4 * i + 3] = 255
+    }
+    const r = readTallies(rgba, w, h, { maxIncomplete: 1, wholeFrame: true })
+    assert.equal(r.total, 90, name)
+    assert.equal(r.complete, 18, name)
+    assert.equal(r.uncertain, 0, name)
+  }
+})

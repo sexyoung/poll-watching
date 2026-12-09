@@ -54,10 +54,6 @@ button, label { font: inherit; color: inherit; }
 .icon .when-on { display: none; }
 .icon.is-on .when-on { display: block; }
 .icon.is-on .when-off { display: none; }
-#overlay .when-on { display: block; }
-#overlay .when-off { display: none; }
-#overlay.is-off .when-on { display: none; }
-#overlay.is-off .when-off { display: block; }
 
 .tools {
   z-index: 4; /* 選單要蓋在記票紙卡片上面 */

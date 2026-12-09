@@ -264,7 +264,10 @@ function mergeBroken(list: Stroke[], orientation: Orientation, t: number): Strok
         const sameLine = endGap <= gap && endGap >= -t && (orientation === 'h'
           ? a.y0 - t <= b.y1 && b.y0 - t <= a.y1
           : a.x0 - t <= b.x1 && b.x0 - t <= a.x1)
-        if (!sameLine) continue
+        // 描兩次的筆畫：一段疊在另一段上（垂直方向的範圍被另一段包住），重疊再多也是同一畫。
+        const [c0a, c1a, c0b, c1b] = orientation === 'h' ? [a.y0, a.y1, b.y0, b.y1] : [a.x0, a.x1, b.x0, b.x1]
+        const nested = endGap <= gap && (c0b >= c0a - 1 && c1b <= c1a + 1 || c0a >= c0b - 1 && c1a <= c1b + 1)
+        if (!sameLine && !nested) continue
         const m = union(a, b)
         items[i] = { ...m, orientation, length: along(m, orientation), pixels: a.pixels + b.pixels, darkness: a.darkness + b.darkness }
         items.splice(j, 1)
@@ -648,7 +651,10 @@ export function readTallies(data: Uint8ClampedArray, width: number, height: numb
     strokes.push(s)
   }
 
-  const grouped = groupGlyphs(strokes, t)
+  // 太細而被排除、但其他條件都符合的筆畫，留著給「補缺畫」用（細筆寫的短豎常只有 1 px 寬）。
+  const thin = candidates.filter(s => s.pixels / s.length < tuning.thin * t && s.pixels / s.length >= 0.9 &&
+    !isResidue(s) && !faint(s) && s.length >= 0.25 * typical && s.length <= 4 * typical)
+  const grouped = repairGlyphs(groupGlyphs(strokes, t), thin, t)
   const ambiguous = grouped.filter(g => g.valid && g.count < 5).length > (options.maxIncomplete ?? Infinity)
   if (options.wholeFrame) {
     const complete = grouped.filter(g => g.valid && g.count === 5)
@@ -689,20 +695,57 @@ function makeGlyph(strokes: Stroke[], t: number): Glyph {
   const [stem, left] = vs
   if (valid && stem) {
     const pad = Math.max(2 * t, 0.16 * stem.length)
+    // 手寫時上橫常跟中豎分開（中豎從上橫下方一點才開始），空隙容許大一點。
+    const topGap = Math.max(2 * t, 0.55 * stem.length, 0.45 * top.length)
     const spans = (h: Stroke, v: Stroke) => cx(v) >= h.x0 - pad && cx(v) <= h.x1 + pad
     // 中豎從上橫的中間附近往下，排除螢幕角落的 L 型邊框。
     valid = Math.abs(cx(stem) - cx(top)) <= 0.33 * top.length &&
-      Math.abs(cy(top) - stem.y0) <= pad && stem.y1 > cy(top) + t &&
-      stem.length >= 0.45 * top.length && stem.length <= 2.1 * top.length
+      Math.abs(cy(top) - stem.y0) <= topGap && stem.y1 > cy(top) + t &&
+      stem.length >= 0.4 * top.length && stem.length <= 2.1 * top.length
     if (middle) valid &&= spans(middle, stem) && cx(middle) >= cx(stem) - t &&
       cy(middle) >= cy(top) + Math.max(t, 0.2 * stem.length) && cy(middle) <= stem.y1 + pad
     if (left) valid &&= cx(left) < cx(stem) - t && cx(left) >= top.x0 - pad &&
-      Math.abs(left.y0 - cy(middle)) <= pad && left.y1 > cy(middle) + t
+      // 左短豎的頂端常比中短橫高（寫成「止」的樣子），只要在上橫下方就好。
+      left.y0 > cy(top) + t && left.y0 <= cy(middle) + pad && left.y1 > cy(middle) + t
     if (bottom) valid &&= spans(bottom, stem) && spans(bottom, left) &&
-      cy(bottom) > cy(middle) + t && Math.abs(cy(bottom) - stem.y1) <= pad &&
-      Math.abs(cy(bottom) - left.y1) <= pad
+      cy(bottom) > cy(middle) + t && Math.abs(cy(bottom) - stem.y1) <= Math.max(pad, 0.3 * stem.length) &&
+      // 豎畫常穿過底橫一點才收筆
+      cy(bottom) - left.y1 <= pad && left.y1 - cy(bottom) <= Math.max(pad, 0.3 * stem.length)
   }
   return { ...box, strokes, count: strokes.length, valid }
+}
+
+/**
+ * 修補差一點就是正字的字：
+ * - 多一小段（起筆的小勾、頓筆被當成一畫）：拿掉最短的那段後是完整正字，就拿掉。
+ * - 缺一畫：補上一條字框內、太細而被排除的筆畫後形狀合格，就補上。
+ * 只在修補後「形狀合格」時才改，不會憑空多算或少算。
+ */
+function repairGlyphs(glyphs: Glyph[], thin: Stroke[], t: number): Glyph[] {
+  const used = new Set<Stroke>()
+  return glyphs.map(g => {
+    if (!g.valid && g.count === 6) {
+      const longest = Math.max(...g.strokes.map(s => s.length))
+      const shortest = g.strokes.reduce((a, b) => a.length <= b.length ? a : b)
+      if (shortest.length < 0.35 * longest) {
+        const fixed = makeGlyph(g.strokes.filter(s => s !== shortest), t)
+        if (fixed.valid) return fixed
+      }
+    }
+    // 缺的若是中間的筆畫（例如有底橫、沒有左短豎），原本的字不是合法筆順；補上後合格就採用。
+    let current = g
+    while (current.count < 5 && current.count >= 2) {
+      const pad = 2 * t + 2
+      const next = thin
+        .filter(s => !used.has(s) && overlaps(s, current, pad))
+        .map(s => ({ s, glyph: makeGlyph([...current.strokes, s], t) }))
+        .find(c => c.glyph.valid)
+      if (!next) break
+      used.add(next.s)
+      current = next.glyph
+    }
+    return current
+  })
 }
 
 /** 依位置把筆畫分組，辨識正字及其筆順前綴。 */
@@ -760,6 +803,24 @@ function groupGlyphs(strokes: Stroke[], t: number): Glyph[] {
         glyphs.push(combined)
         merged = true
         break outer
+      }
+    }
+    if (merged) continue
+    // 拆成三塊的字（例如上橫、中豎＋中短橫、左短豎＋底橫各自分開），任兩塊合起來都不合法，要三塊一起合。
+    triple: for (let i = 0; i < glyphs.length; i++) {
+      for (let j = i + 1; j < glyphs.length; j++) {
+        if (glyphs[i].count + glyphs[j].count > 4 || !near(glyphs[i], glyphs[j])) continue
+        for (let k = 0; k < glyphs.length; k++) {
+          if (k === i || k === j) continue
+          const [a, b, c] = [glyphs[i], glyphs[j], glyphs[k]]
+          if (a.count + b.count + c.count > 5 || !(near(a, c) || near(b, c))) continue
+          const combined = makeGlyph([...a.strokes, ...b.strokes, ...c.strokes], t)
+          if (!combined.valid) continue
+          glyphs = glyphs.filter(g => g !== a && g !== b && g !== c)
+          glyphs.push(combined)
+          merged = true
+          break triple
+        }
       }
     }
   }

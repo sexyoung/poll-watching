@@ -1,6 +1,6 @@
 // 右下角主選單：平常只顯示一顆按鈕，點開才從下往上彈出功能；每個圖示左邊有文字說明（CSS 用 aria-label 顯示）。
 import { useEffect, useRef, type ReactNode } from 'react'
-import { CameraIcon, CameraOffIcon, CloseIcon, EyeIcon, EyeOffIcon, FrameIcon, GridIcon, HelpIcon, MenuIcon, PauseIcon, PhotoIcon, PlayIcon } from './Icons'
+import { CameraIcon, CameraOffIcon, CloseIcon, FrameIcon, GridIcon, HelpIcon, MenuIcon } from './Icons'
 
 export interface MenuProps {
   open: boolean
@@ -8,16 +8,10 @@ export interface MenuProps {
   sheetMode: boolean
   cameraOn: boolean
   cameraBusy: boolean
-  frozen: boolean
-  canFreeze: boolean
   canReset: boolean
-  showOverlay: boolean
   onToggleMode: () => void
   onToggleCamera: () => void
-  onPhoto: (file: File) => void
-  onToggleFreeze: () => void
   onReset: () => void
-  onToggleOverlay: () => void
   onHelp: () => void
 }
 
@@ -63,7 +57,7 @@ export function Menu(p: MenuProps) {
     }
   }, [])
 
-  const resetLabel = p.sheetMode ? '重新點四個角' : '重設範圍（整個畫面）'
+  const resetLabel = p.sheetMode ? '重新點四個角' : '重設範圍'
   return (
     <nav ref={nav} className={`tools${p.open ? ' open' : ''}`} aria-label="功能">
       <div id="menuItems" className="menu-items" inert={!p.open}>
@@ -73,24 +67,7 @@ export function Menu(p: MenuProps) {
           disabled={p.cameraBusy} onClick={pick(p.onToggleCamera)}>
           <CameraIcon className="when-off" /><CameraOffIcon className="when-on" />
         </Item>
-        <label className="icon" htmlFor="photo" aria-label="上傳照片" title="上傳照片">
-          <PhotoIcon />
-          <input id="photo" type="file" accept="image/*" onChange={event => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            close()
-            if (file) p.onPhoto(file)
-          }} />
-        </label>
-        <Item id="freeze" label={p.frozen ? '繼續即時辨識' : '暫停畫面'} className={p.frozen ? 'is-on' : undefined}
-          disabled={!p.canFreeze} onClick={pick(p.onToggleFreeze)}>
-          <PauseIcon className="when-off" /><PlayIcon className="when-on" />
-        </Item>
         <Item id="reset" label={resetLabel} disabled={!p.canReset} onClick={pick(p.onReset)}><FrameIcon /></Item>
-        <Item id="overlay" label={p.showOverlay ? '隱藏筆畫標示' : '顯示筆畫標示'} className={p.showOverlay ? undefined : 'is-off'}
-          pressed={p.showOverlay} onClick={pick(p.onToggleOverlay)}>
-          <EyeIcon className="when-on" /><EyeOffIcon className="when-off" />
-        </Item>
         <Item id="help" label="說明" onClick={pick(p.onHelp)}><HelpIcon /></Item>
       </div>
       <button id="menu" className={`icon${p.open ? ' is-on' : ''}`} type="button" title="選單"

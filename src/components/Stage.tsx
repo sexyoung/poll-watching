@@ -9,10 +9,8 @@ import type { Point, SheetReading } from '../sheet'
 
 export interface Scene {
   mode: 'free' | 'sheet'
-  live: boolean
   roi: Rect | null
   corners: Point[]
-  showOverlay: boolean
   free: FreeFrame | null
   sheet: SheetReading | null
 }
@@ -56,8 +54,8 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
       ctx.drawImage(img, 0, 0, w, h)
       const px = 1 / Math.max(0.01, fit(w, h).scale) // 一個螢幕像素等於多少影像像素
       const s = scene.current
-      if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.showOverlay ? s.sheet : null)
-      else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.showOverlay ? s.free : null, s.live)
+      if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.sheet)
+      else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.free)
     }
     raf = requestAnimationFrame(render)
     return () => cancelAnimationFrame(raf)
@@ -152,7 +150,7 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
   )
 }
 
-function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null, live: boolean) {
+function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null) {
   const { w, h } = f
   if (rect) {
     // 範圍外變暗
@@ -171,13 +169,12 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
   const { r: reading, rect: readingRect, scale: readingScale } = shown
 
   ctx.save()
-  if (live && shown.thumb) {
-    const motion = estimateMotion(shown.thumb, thumbOf(f))
-    const scale = w / THUMB_WIDTH
-    ctx.translate(w / 2 + motion.dx * scale, h / 2 + motion.dy * scale)
-    ctx.rotate(motion.angle)
-    ctx.translate(-w / 2, -h / 2)
-  }
+  // 辨識結果是幾張之前的影格：依畫面移動把標示對到目前畫面
+  const motion = estimateMotion(shown.thumb, thumbOf(f))
+  const scale = w / THUMB_WIDTH
+  ctx.translate(w / 2 + motion.dx * scale, h / 2 + motion.dy * scale)
+  ctx.rotate(motion.angle)
+  ctx.translate(-w / 2, -h / 2)
   ctx.translate(readingRect.x, readingRect.y)
   if (shown.skew) {
     const { angle, cx, cy, rx, ry } = shown.skew

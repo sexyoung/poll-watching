@@ -12,12 +12,12 @@ export const SHEET_MAX_SIDE = 2560
 
 export interface Frame { img: CanvasImageSource; w: number; h: number }
 
-export interface FreeMeta { rect: Rect; scale: number; thumb: Pyramid | null }
+export interface FreeMeta { rect: Rect; scale: number; thumb: Pyramid; frameW: number }
 export interface SheetMeta { x0: number; y0: number; scale: number }
 type Without<T> = T extends unknown ? Omit<T, 'id'> : never
 export type Capture =
-  | { job: Without<Extract<Job, { kind: 'free' }>>; free: FreeMeta; live: boolean }
-  | { job: Without<Extract<Job, { kind: 'sheet' }>>; sheet: SheetMeta; live: boolean }
+  | { job: Without<Extract<Job, { kind: 'free' }>>; free: FreeMeta }
+  | { job: Without<Extract<Job, { kind: 'sheet' }>>; sheet: SheetMeta }
 
 const work = document.createElement('canvas')
 const workCtx = work.getContext('2d', { willReadFrequently: true })!
@@ -40,17 +40,17 @@ export function thumbOf({ img, w, h }: Frame): Pyramid {
 }
 
 /** 自由計數：框選範圍（沒有框選就是整個畫面） */
-export function captureFree(frame: Frame, roi: Rect | null, live: boolean): Capture {
+export function captureFree(frame: Frame, roi: Rect | null): Capture {
   const rect = roi ?? { x: 0, y: 0, w: frame.w, h: frame.h }
   const scale = Math.min(1, MAX_SIDE / Math.max(rect.w, rect.h))
   const detailScale = Math.min(1, 1920 / Math.max(rect.w, rect.h))
   const detail = detailScale > 1.15 * scale ? grab(frame.img, rect.x, rect.y, rect.w, rect.h, detailScale) : undefined
   const job = { kind: 'free' as const, wholeFrame: !roi, detail, ...grab(frame.img, rect.x, rect.y, rect.w, rect.h, scale) }
-  return { job, free: { rect, scale, thumb: live ? thumbOf(frame) : null }, live }
+  return { job, free: { rect, scale, thumb: thumbOf(frame), frameW: frame.w } }
 }
 
 /** 記票紙：只取四邊形外框（留一點邊）來辨識；還沒點滿四個角時回傳 null */
-export function captureSheet(frame: Frame, corners: Point[], columns: number, live: boolean): Capture | null {
+export function captureSheet(frame: Frame, corners: Point[], columns: number): Capture | null {
   if (corners.length < 4) return null
   const quad = orderCorners(corners)
   const xs = quad.map(p => p.x), ys = quad.map(p => p.y)
@@ -60,5 +60,5 @@ export function captureSheet(frame: Frame, corners: Point[], columns: number, li
   const scale = Math.min(1, SHEET_MAX_SIDE / Math.max(x1 - x0, y1 - y0))
   const local = quad.map(p => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale })) as Quad
   const job = { kind: 'sheet' as const, ...grab(frame.img, x0, y0, x1 - x0, y1 - y0, scale), quad: local, columns }
-  return { job, sheet: { x0, y0, scale }, live }
+  return { job, sheet: { x0, y0, scale } }
 }
