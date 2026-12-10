@@ -35,7 +35,7 @@ export function App() {
   const { role, setRole } = useRole()
   const [roleOpen, setRoleOpen] = useState(true) // 每次進到畫面先確認使用模式（預選上次的模式）
   const [roleCancelable, setRoleCancelable] = useState(false) // 剛進畫面時只能確認，之後從選單打開才能取消
-  // 計數端才辨識正字；單機模式與亮票端拍的是選票（選票辨識開發中）
+  // 計數端才辨識正字；單機模式與亮票端拍的是選票
   const counting = role === 'tally'
 
   const video = useRef<HTMLVideoElement>(null)
@@ -275,7 +275,7 @@ export function App() {
         onReset={reset} onHelp={() => { setRoleOpen(false); setHelpOpen(v => !v) }} />
 
       <Hud view={counting && mode === 'free' && source ? freeView : null} />
-      {role && <BallotHud role={role} hidden={!source || counting} />}
+      {role && <BallotHud frame={frame} role={role} hidden={!source || counting} />}
 
       <SheetPanel ref={panel} hidden={!sheetVisible} folded={folded} onFold={() => setFolded(f => !f)}
         columns={settings.columns} onColumns={setColumns} sheetNoOf={sheetNoOf} onStepSheetNo={stepSheetNo}

@@ -1,11 +1,121 @@
-// 亮票端（單機模式與雙機亮票端）：選票辨識還在開發，先顯示狀態
+import { useEffect, useMemo, useState } from 'react'
+import { BallotSession } from '../ballot-session'
+import type { ColumnReading } from '../ballot-columns'
+import type { Frame } from '../capture'
 import type { Role } from '../hooks/useRole'
 
-export function BallotHud({ role, hidden }: { role: Role; hidden: boolean }) {
+export function BallotHud({
+  role,
+  hidden,
+  frame,
+}: {
+  role: Role
+  hidden: boolean
+  frame: () => Frame | null
+}) {
+  const [count, setCount] = useState(0)
+  const [zone, setZone] = useState(1)
+  const session = useMemo(() => new BallotSession(count), [count])
+  const waiting = '等待亮票'
+  const [message, setMessage] = useState(waiting)
+  const [, refresh] = useState(0)
+  useEffect(() => {
+    setMessage(waiting)
+    if (hidden || !count) return
+    const worker = new Worker(new URL('../ballot-worker.ts', import.meta.url), { type: 'module' })
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    let timer: ReturnType<typeof setTimeout>
+    let active = true
+    let lastVideoTime = -1
+    let cancelFrame: (() => void) | undefined
+    const schedule = () => {
+      const source = frame()?.img
+      if (source instanceof HTMLVideoElement && source.requestVideoFrameCallback) {
+        const handle = source.requestVideoFrameCallback((_now, info) => sample(info.mediaTime))
+        cancelFrame = () => source.cancelVideoFrameCallback(handle)
+      } else {
+        timer = setTimeout(() => sample(), 35)
+      }
+    }
+    const sample = (mediaTime?: number) => {
+      const video = frame()
+      if (!video || !ctx) {
+        setMessage(waiting)
+        timer = setTimeout(schedule, 180)
+        return
+      }
+      if (video.img instanceof HTMLVideoElement) {
+        const time = mediaTime ?? video.img.currentTime
+        if (time === lastVideoTime) {
+          schedule()
+          return
+        }
+        lastVideoTime = time
+      }
+      const scale = Math.min(1, 1280 / Math.max(video.w, video.h))
+      const w = Math.round(video.w * scale),
+        h = Math.round(video.h * scale)
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
+      }
+      ctx.drawImage(video.img, 0, 0, w, h)
+      const image = ctx.getImageData(0, 0, w, h)
+      worker.postMessage({ image, count, zone }, [image.data.buffer])
+    }
+    worker.onmessage = ({ data }: MessageEvent<ColumnReading>) => {
+      if (!active) return
+      const event = session.observe(lastVideoTime, data)
+      if (event) refresh((n) => n + 1)
+      const number = session.candidate()
+      setMessage(data.present ? (number ? '目前亮票 · ' + number + ' 號' : '正在確認圈印') : waiting)
+      schedule()
+    }
+    worker.onerror = () => setMessage('辨識中斷，請重新開啟相機')
+    schedule()
+    return () => {
+      active = false
+      cancelFrame?.()
+      clearTimeout(timer)
+      worker.terminate()
+      if (session.finish()) refresh((n) => n + 1)
+    }
+  }, [hidden, count, frame, role, zone, session])
   return (
     <section className="hud ballot-hud" hidden={hidden}>
-      <span className="pill">{role === 'solo' ? '單機模式' : '亮票端'}</span>
-      <span>選票辨識開發中</span>
+      <label>
+        {role === 'solo' ? '單機亮票' : '亮票端'} · 縣市長
+        <select aria-label="本場候選人數" value={count} onChange={(e) => setCount(Number(e.target.value))}>
+          <option value={0}>選擇候選人數</option>
+          {Array.from({ length: 8 }, (_, i) => i + 2).map((n) => (
+            <option key={n} value={n}>
+              {n} 位候選人
+            </option>
+          ))}
+        </select>
+      </label>
+      {count > 0 && (
+        <label>
+          亮票位置
+          <select value={zone} onChange={(e) => setZone(Number(e.target.value))}>
+            <option value={1}>全畫面</option>
+            <option value={0.5}>票面中心在上半部</option>
+            <option value={0.25}>票面中心在上方四分之一</option>
+          </select>
+        </label>
+      )}
+      <output>{count ? message : '請先設定這張票的候選人數'}</output>
+      {count > 0 && (
+        <div className="ballot-totals" aria-label="已辨識票數">
+          {session.counts.map((total, i) => (
+            <span key={i}>
+              {i + 1} 號 {total} 票
+            </span>
+          ))}
+          {session.unresolved > 0 && <span>待確認 {session.unresolved} 張</span>}
+        </div>
+      )}
     </section>
   )
 }

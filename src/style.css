@@ -297,3 +297,9 @@ button, label { font: inherit; color: inherit; }
   }
   .menu-items svg { flex-shrink: 0; }
 }
+
+.hud.ballot-hud { flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 95px); border-radius: 14px; }
+.ballot-hud label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ballot-hud select { color: #12261e; background: #eef5ef; border-radius: 5px; font: inherit; }
+.ballot-hud output { font-weight: 650; color: #eef5ef; }
+.ballot-totals { display: flex; flex-wrap: wrap; gap: 3px 12px; max-width: 26em; font-variant-numeric: tabular-nums; }

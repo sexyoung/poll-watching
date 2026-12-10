@@ -1,0 +1,261 @@
+// Read a row of printed candidate boxes on a yellow mayoral ballot. Sample
+// relative to the upper paper edge so a tilted or bowed sheet can still be read.
+import { components } from './vision.ts'
+import { readBallot } from './ballot.ts'
+
+type Pixels = Uint8Array | Uint8ClampedArray
+export interface Match {
+  candidate: number
+  score: number
+  quality: number
+  scores: number[]
+}
+export interface ColumnReading {
+  present: boolean
+  match?: Match
+}
+const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
+
+export function readColumns(
+  pixels: Pixels,
+  width: number,
+  height: number,
+  count: number,
+  zoneBottom = 1,
+): ColumnReading {
+  const step = Math.max(2, Math.round(Math.max(width, height) / 350))
+  const w = Math.ceil(width / step),
+    h = Math.ceil(height / step)
+  const mask = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = 4 * step * (y * width + x)
+      const r = pixels[i],
+        g = pixels[i + 1],
+        b = pixels[i + 2]
+      if (g > 105 && r > 130 && Math.min(r, g) - b > 36 && r - g < 48 && g - r < 18) mask[y * w + x] = 1
+    }
+  const labels = new Int32Array(w * h)
+  const regions = components(mask, w, h, labels)
+  let present = false
+  let match: Match | undefined
+  for (let id = 0; id < regions.length; id++) {
+    const { x0, x1, y0, y1, pixels: area } = regions[id]
+    if (((y0 + y1) * step) / 2 > height * zoneBottom) continue
+    const bw = x1 - x0 + 1,
+      bh = y1 - y0 + 1
+    if (area < 140 || bw < 35 || bh < 16 || bw / bh < 1.05 || bw / bh > 4.5 || area < bw * bh * 0.39) continue
+    const top: number[] = [],
+      spans: number[] = []
+    for (let x = x0; x <= x1; x++) {
+      let lo = y1 + 1,
+        hi = y0 - 1
+      for (let y = y0; y <= y1; y++)
+        if (labels[y * w + x] === id + 1) {
+          lo = Math.min(lo, y)
+          hi = y
+        }
+      top.push(lo * step)
+      if (hi - lo > bh * 0.45) spans.push((hi - lo + 1) * step)
+    }
+    if (!spans.length) continue
+    const tall = median(spans)
+    const pitch = tall / 4.65
+    if (pitch < 13 || (bw * step) / pitch < count * 0.88 || (bw * step) / pitch > count + 6) continue
+    // The red commission seal is a landmark for the left margin.
+    const sealX: number[] = []
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x < x0 + bw * 0.34; x++) {
+        const i = 4 * step * (y * width + x)
+        if (pixels[i] - pixels[i + 1] > 48 && pixels[i + 1] > 50 && pixels[i + 1] - pixels[i + 2] > 12)
+          sealX.push(x * step)
+      }
+    if (sealX.length < area * 0.007) continue
+    const sealCenter = median(sealX)
+    present = true
+    if (y0 === 0) continue
+    const origin = x0 * step,
+      end = x1 * step
+    function edge(x: number) {
+      const k = Math.round((x - origin) / step)
+      const group = top.slice(Math.max(0, k - 2), Math.min(top.length, k + 3))
+      return median(group)
+    }
+    function gray(x: number, y: number) {
+      const i = 4 * (Math.round(y) * width + Math.round(x))
+      return pixels[i + 1]
+    }
+    // The smaller structure-tensor eigenvalue measures ink variation in two
+    // directions. Straight borders and smooth lighting gradients score low.
+    function inkTexture(x: number, y: number, spacing: number) {
+      let xx = 0,
+        yy = 0,
+        xy = 0,
+        paperPatch = true
+      const radius = Math.max(2, Math.round(spacing * 0.07))
+      for (let oy = -radius; oy <= radius; oy += radius)
+        for (let ox = -radius; ox <= radius; ox += radius) {
+          const px = x + ox,
+            py = y + oy,
+            i = 4 * (py * width + px)
+          if (pixels[i + 1] < 150 || pixels[i] - pixels[i + 1] > 40 || pixels[i + 1] - pixels[i + 2] < 30)
+            paperPatch = false
+          const gx = gray(px + 1, py) - gray(px - 1, py),
+            gy = gray(px, py + 1) - gray(px, py - 1)
+          xx += gx * gx
+          yy += gy * gy
+          xy += gx * gy
+        }
+      if (!paperPatch) return null
+      const eigen = (xx + yy - Math.hypot(xx - yy, 2 * xy)) / 18
+      return Math.sqrt(Math.max(0, eigen))
+    }
+    function ringContrast(x: number, y: number, rad: number) {
+      const contrasts = []
+      let low = 255,
+        high = 0,
+        outerRed = 0,
+        innerRed = 0
+      let paper = true
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4,
+          dx = Math.cos(a) * rad,
+          dy = Math.sin(a) * rad
+        const inner = Math.min(
+          gray(x + dx * 0.84, y + dy * 0.84),
+          gray(x + dx, y + dy),
+          gray(x + dx * 1.15, y + dy * 1.15),
+        )
+        const ix = Math.round(x + dx * 1.65),
+          iy = Math.round(y + dy * 1.65)
+        if (ix < 0 || iy < 0 || ix >= width || iy >= height) {
+          paper = false
+          break
+        }
+        const i = 4 * (iy * width + ix),
+          g = pixels[i + 1]
+        if (g < 135 || g - pixels[i + 2] < 32 || pixels[i] - g > 42) {
+          paper = false
+          break
+        }
+        low = Math.min(low, g)
+        high = Math.max(high, g)
+        outerRed += pixels[i] - g
+        const j = 4 * (Math.round(y + dy * 0.68) * width + Math.round(x + dx * 0.68))
+        innerRed += pixels[j] - pixels[j + 1]
+        contrasts.push(g - inner)
+      }
+      if (!paper || high - low > 28) return null
+      contrasts.sort((a, b) => a - b)
+      const redGain = (innerRed - outerRed) / 8
+      const ring = (contrasts[1] + contrasts[2] + contrasts[3]) / 3
+      return ring + Math.min(12, Math.max(0, redGain)) * 2
+    }
+    // The repeated portrait band anchors the column centres. Search pitch and
+    // offset, rewarding dark portraits flanked by lighter blank paper.
+    let best = 0,
+      spacing = 0,
+      first = 0
+    for (let p = pitch * 0.79; p <= pitch * 1.23; p += 0.75) {
+      for (let last = end - p * 1.65; last <= end - p * 0.18; last += 1.5) {
+        const start = last - (count - 1) * p
+        if (
+          start - p * 0.46 < 0 ||
+          last + p * 0.46 >= width ||
+          start < origin + p * 0.9 ||
+          start - sealCenter < p * 1.15 ||
+          start - sealCenter > p * 2.65
+        )
+          continue
+        let sum = 0,
+          hits = 0
+        for (let n = 0; n < count; n++) {
+          const x = start + n * p,
+            y = edge(x)
+          let contrast = 0
+          for (const depth of [0.345, 0.39, 0.435])
+            for (const offset of [-0.07, 0.07]) {
+              const cx = x + offset * p,
+                cy = y + tall * depth
+              contrast += Math.max(0, (gray(cx - 0.31 * p, cy) + gray(cx + 0.31 * p, cy)) / 2 - gray(cx, cy))
+            }
+          sum += Math.min(contrast / 6, 80)
+          if (contrast / 6 > 10) hits++
+        }
+        if (hits >= count - 1 && sum > best) {
+          best = sum
+          spacing = p
+          first = start
+        }
+      }
+    }
+    if (!spacing || best / count < 17) continue
+    const left = edge(first + spacing),
+      right = edge(first + (count - 2) * spacing)
+    const slope = count > 3 ? (right - left) / ((count - 3) * spacing) : 0
+    const candidates: number[] = []
+    const sharpness: number[] = []
+    for (let n = 0; n < count; n++) {
+      let score = 0
+      const texture: number[] = []
+      let usable = 0,
+        trials = 0
+      const center = first + n * spacing
+      // Measure focus on the printed photos independently of the stamp.
+      let detail = 0,
+        sampleCount = 0
+      const portraitY = edge(center) + tall * 0.4
+      for (let dy = -spacing * 0.25; dy <= spacing * 0.25; dy += 2)
+        for (let dx = -spacing * 0.22; dx <= spacing * 0.22; dx += 2) {
+          const x = center + dx,
+            y = portraitY + dy
+          detail += Math.abs(
+            4 * gray(x, y) - gray(x + 1, y) - gray(x - 1, y) - gray(x, y + 1) - gray(x, y - 1),
+          )
+          sampleCount++
+        }
+      sharpness.push(detail / sampleCount)
+      // A small closed impression darkens opposite sides of a circle. A long
+      // printed rule only darkens two sides. Compare with nearby paper.
+      for (let x = Math.ceil(center - spacing * 0.32); x < center + spacing * 0.32; x += 2) {
+        const predicted = left + (x - first - spacing) * slope
+        const topY = Math.min(edge(x), predicted + tall * 0.025)
+        for (let y = Math.ceil(topY + tall * 0.083); y < topY + tall * 0.205; y += 2) {
+          if (Math.abs(x - center) < spacing * 0.235 && y < topY + tall * 0.183) {
+            const value = inkTexture(x, y, spacing)
+            if (value !== null) texture.push(value)
+          }
+          for (let rad = spacing * 0.085; rad <= spacing * 0.175; rad += 1) {
+            trials++
+            const value = ringContrast(x, y, rad)
+            if (value === null) continue
+            usable++
+            score = Math.max(score, value)
+          }
+        }
+      }
+      texture.sort((a, b) => a - b)
+      const ink = texture[Math.floor(texture.length * 0.84)] ?? 0
+      const coverage = usable / Math.max(1, trials)
+      candidates.push(score + (coverage < 0.38 ? 0 : 5 * ink * coverage))
+    }
+    const ranked = candidates
+      .map((score, n) => ({ candidate: n + 1, score }))
+      .sort((a, b) => b.score - a.score)
+    if (!match || ranked[0].score > match.score)
+      match = { ...ranked[0], scores: candidates, quality: median(sharpness) }
+  }
+  // On other paper colours the close-up reader can locate printed ordinals
+  // directly. A focused display zone only accepts papers located in that zone.
+  if (!present && zoneBottom === 1) {
+    const close = readBallot(pixels, width, height, count)
+    if (close.kind === 'single') {
+      const candidate = close.numbers[0],
+        scores = Array(count).fill(0)
+      scores[candidate - 1] = 25
+      return { present: true, match: { candidate, score: 25, quality: 8, scores } }
+    }
+    if (close.kind !== 'waiting') return { present: true }
+  }
+  return { present, match }
+}
