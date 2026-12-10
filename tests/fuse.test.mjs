@@ -114,3 +114,25 @@ test('筆在移動時，同一條留在紙面的第一橫仍算一票', () => {
     assert.equal(fusion.push(time, f, { ...still, dx: 48 }).total, 1)
   }
 })
+
+test('掃描連續漏掉已確認的字，只要紙上筆跡仍相符就保留；換空白紙後消失', async () => {
+  const { pyramid } = await import('../src/track.ts')
+  const { Sheet } = await import('./synth.mjs')
+  const page = new Sheet(160, 160)
+  const blank = pyramid(page.data, 160, 160)
+  page.tally(40, 40, 40, 5, { r: 2 })
+  const paper = pyramid(page.data, 160, 160)
+  const fusion = new GlyphFusion()
+  const scan = (time, seen, thumb) => fusion.push(time, { ...frame(seen), thumb, frameW: 160 }, still)
+  const glyph = [{ x: 40, y: 40 }]
+  const id = scan(0, glyph, paper).glyphs[0].trackId
+  scan(100, glyph, paper)
+  for (let t = 200; t <= 3000; t += 100) {
+    const r = scan(t, [], paper)
+    assert.equal(r.total, 5)
+    assert.equal(r.glyphs[0].trackId, id)
+  }
+  let result
+  for (let t = 3100; t <= 5000; t += 100) result = scan(t, [], blank)
+  assert.equal(result.total, 0)
+})

@@ -6,7 +6,7 @@
 // 最近一段時間內出現超過一半就顯示，畫數取最常出現的值。總數是這些字加起來。
 import type { Box, Glyph, Stroke, TallyReading } from './vision.ts'
 import type { Skew } from './upright.ts'
-import { THUMB_WIDTH, estimateMotion, type Pyramid } from './track.ts'
+import { THUMB_WIDTH, estimateMotion, locateCompleteGlyph, type Level, type Pyramid } from './track.ts'
 
 /** 一張辨識結果與它在原影像中的位置（跟 recognizer 的 FreeFrame 相同欄位） */
 export interface FusionFrame {
@@ -31,6 +31,7 @@ interface Track {
   clearFirstStroke?: boolean
   observedX: number
   observedY: number
+  reference?: { level: Level; x: number; y: number; verifiedAt: number }
   /** 字的中心，原影像座標（隨晃動更新到最新影格） */
   x: number
   y: number
@@ -96,16 +97,39 @@ export class GlyphFusion {
       p.track.observedY = p.obs.y
       const before = p.track.shape.boxes.length
       if (p.obs.shape.boxes.length >= before) { p.track.x = p.obs.x; p.track.y = p.obs.y; p.track.shape = p.obs.shape }
+      if (frame.thumb && p.obs.count === 5 && p.track.samples.some(s => s.count === 5 && s.t >= t - this.windowMs)) {
+        p.track.reference = { level: frame.thumb.levels[0], x: p.obs.x, y: p.obs.y, verifiedAt: t }
+      }
       p.track.samples.push({ t, count: p.obs.count })
     }
-    for (const track of this.tracks) if (!matchedTracks.has(track)) track.samples.push({ t, count: 0 })
+    for (const track of this.tracks) {
+      if (matchedTracks.has(track)) continue
+      let count = 0
+      const ref = track.reference
+      if (ref && frame.thumb) {
+        const scale = frame.frameW / frame.thumb.levels[0].w
+        const shift = locateCompleteGlyph(ref.level, frame.thumb.levels[0], ref.x / scale, ref.y / scale,
+          track.shape.w / scale, track.shape.h / scale, (track.x - ref.x) / scale, (track.y - ref.y) / scale)
+        if (shift) {
+          const x = ref.x + shift.dx * scale, y = ref.y + shift.dy * scale
+          // 這一幀若已把同一處墨跡配給其他字，不能再復原一次。
+          if (!seen.some(obs => Math.abs(obs.x - x) < track.shape.w / 2 && Math.abs(obs.y - y) < track.shape.h / 2)) {
+            track.x = x
+            track.y = y
+            ref.verifiedAt = t
+            count = 5
+          }
+        }
+      }
+      track.samples.push({ t, count })
+    }
     for (const obs of seen) if (!matchedObs.has(obs)) {
       this.tracks.push({ id: this.nextId++, clearFirstStroke: obs.clearFirstStroke, observedX: obs.x, observedY: obs.y, x: obs.x, y: obs.y, shape: obs.shape, samples: [{ t, count: obs.count }], born: t })
     }
     // 丟掉太舊的紀錄；最近都沒出現的字整個丟掉
     for (const track of this.tracks) track.samples = track.samples.filter(s => s.t >= t - this.windowMs)
     this.tracks = this.tracks.filter(track => track.samples.some(s => s.count > 0))
-    return this.result(frame)
+    return this.result(frame, t)
   }
 
   private motionFrom(frame: FusionFrame): Motion | null {
@@ -117,16 +141,17 @@ export class GlyphFusion {
     return { dx: m.dx * k, dy: m.dy * k, angle: m.angle, cx: (level.w - 1) / 2 * k, cy: (level.h - 1) / 2 * k }
   }
 
-  private result(frame: FusionFrame): TallyReading {
+  private result(frame: FusionFrame, now: number): TallyReading {
     const glyphs: Glyph[] = []
     for (const track of this.tracks) {
       const present = track.samples.filter(s => s.count > 0)
-      if (present.length / track.samples.length < PRESENCE) continue
+      const retained = track.reference && now - track.reference.verifiedAt <= Math.min(1200, this.windowMs)
+      if (!retained && present.length / track.samples.length < PRESENCE) continue
       // 新出現的字要再看到一次才顯示（偶發的誤判不會冒出來）；剛開始辨識的第一張例外，不必等
-      if (present.length < 2 && track.born !== this.start && !track.clearFirstStroke) continue
+      if (!retained && present.length < 2 && track.born !== this.start && !track.clearFirstStroke) continue
       // 同一位置已重複看清五畫，短暫斷筆不應讓已完成的字倒退。
       const confirmedFull = present.filter(s => s.count === 5).length >= 2
-      const count = confirmedFull ? 5 : mode(present.map(s => s.count))
+      const count = retained || confirmedFull ? 5 : mode(present.map(s => s.count))
       glyphs.push(place(track, count, frame))
     }
     return {

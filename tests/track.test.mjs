@@ -93,3 +93,13 @@ test('已核對的框可跨過短暫失配，移動、換字或逾時則隱藏',
   anchors.prune(251)
   assert.equal(anchors.position(1, 251, 30, 40, null, 3), null)
 })
+
+test('仍在追蹤的完整字每幀都有框，失配時沿用最後位置，新掃描也可直接起框', () => {
+  const anchors = new OverlayAnchors()
+  anchors.position(7, 0, 80, 60, { x: 80, y: 60 }, 4, true)
+  anchors.prune(600)
+  assert.equal(anchors.position(7, 600, 81, 60, null, 4, true)?.x, 80)
+  assert.equal(anchors.position(7, 610, 95, 60, null, 4, true)?.x, 80)
+  anchors.prune(901)
+  assert.deepEqual(anchors.position(7, 901, 90, 60, null, 4, true), { x: 90, y: 60 })
+})

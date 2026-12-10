@@ -140,13 +140,13 @@ export function estimateMotion(from: Pyramid, to: Pyramid) {
 
 // 在字本身的縮圖上核對位移。相機的整體移動只是搜尋起點，手掌遮住字時暫停畫框。
 export function locateGlyph(from: Level, to: Level, x: number, y: number, width: number, height: number,
-  predictedX: number, predictedY: number) {
+  predictedX: number, predictedY: number, minimumScore = 0.65) {
   if (from.w !== to.w || from.h !== to.h) return null
   const rx = Math.max(2, Math.ceil(width / 2)), ry = Math.max(2, Math.ceil(height / 2))
   const samples: { x: number; y: number; value: number }[] = []
   let sum = 0, square = 0
-  for (let j = Math.max(0, Math.round(y) - ry); j <= Math.min(from.h - 1, Math.round(y) + ry); j += Math.max(1, Math.floor(ry / 5))) {
-    for (let i = Math.max(0, Math.round(x) - rx); i <= Math.min(from.w - 1, Math.round(x) + rx); i += Math.max(1, Math.floor(rx / 5))) {
+  for (let j = Math.max(0, Math.round(y) - ry); j <= Math.min(from.h - 1, Math.round(y) + ry); j += Math.max(1, Math.floor(ry / 9))) {
+    for (let i = Math.max(0, Math.round(x) - rx); i <= Math.min(from.w - 1, Math.round(x) + rx); i += Math.max(1, Math.floor(rx / 9))) {
       const value = from.px[j * from.w + i]
       samples.push({ x: i, y: j, value })
       sum += value
@@ -156,7 +156,7 @@ export function locateGlyph(from: Level, to: Level, x: number, y: number, width:
   const n = samples.length
   const variance = square - sum * sum / n
   if (!n || variance < 9 * n) return null
-  let best = 0.65, match = null
+  let best = minimumScore, match = null
   for (const [cx, cy] of [[0, 0], [Math.round(predictedX), Math.round(predictedY)]]) {
     for (let dy = cy - 2; dy <= cy + 2; dy++) for (let dx = cx - 2; dx <= cx + 2; dx++) {
       const first = samples[0], last = samples[n - 1]
@@ -175,22 +175,58 @@ export function locateGlyph(from: Level, to: Level, x: number, y: number, width:
   return match
 }
 
-// 短暫失配只保留最後核對過的位置。畫面已明顯移動或持續失配時就撤框。
+/** 手遮到一側時，兩塊仍可見的筆跡須各自對到相同位移。 */
+export function locateCompleteGlyph(from: Level, to: Level, x: number, y: number, w: number, h: number,
+  dx: number, dy: number) {
+  const whole = locateGlyph(from, to, x, y, w, h, dx, dy, 0.82)
+  if (whole || w < 8 || h < 8) return whole
+  const votes = []
+  for (const sy of [-1, 1]) for (const sx of [-1, 1]) {
+    const match = locateGlyph(from, to, x + sx * w / 4, y + sy * h / 4, w / 2, h / 2, dx, dy, 0.82)
+    if (!match) continue
+    for (const prev of votes) {
+      if (Math.hypot(match.dx - prev.dx, match.dy - prev.dy) <= 1.5) {
+        return { dx: (match.dx + prev.dx) / 2, dy: (match.dy + prev.dy) / 2 }
+      }
+    }
+    votes.push(match)
+  }
+  return null
+}
+
+// 完整字是否顯示由辨識追蹤決定；逐幀對位只更新綠框的位置。
 export class OverlayAnchors {
-  private anchors = new Map<number, { x: number; y: number; time: number }>()
+  private anchors = new Map<number, { x: number; y: number; expires: number; level?: Level; recovered?: { x: number; y: number } }>()
 
   prune(now: number) {
-    for (const [id, point] of this.anchors) if (now - point.time > 250) this.anchors.delete(id)
+    for (const [id, point] of this.anchors) if (now > point.expires) this.anchors.delete(id)
   }
 
   position(id: number | undefined, now: number, predictedX: number, predictedY: number,
-    matched: { x: number; y: number } | null, tolerance: number) {
+    matched: { x: number; y: number } | null, tolerance: number, complete = false,
+    preview?: { level: Level; scale: number; w: number; h: number; center?: { x: number; y: number } }) {
     if (matched) {
-      if (id !== undefined) this.anchors.set(id, { ...matched, time: now })
+      if (id !== undefined) this.anchors.set(id, { ...matched, expires: now + (complete ? 900 : 250), level: complete ? preview?.level : undefined })
       return matched
     }
     const last = id === undefined ? undefined : this.anchors.get(id)
-    if (!last || now - last.time > 250 || Math.hypot(last.x - predictedX, last.y - predictedY) > tolerance) return null
-    return last
+    const scanned = preview?.center ?? { x: predictedX, y: predictedY }
+    if (!last || now > last.expires) return complete ? scanned : null
+    if (complete && preview && last.level) {
+      const { level, scale, w, h } = preview
+      const shift = locateCompleteGlyph(last.level, level, last.x / scale, last.y / scale, w / scale, h / scale,
+        (predictedX - last.x) / scale, (predictedY - last.y) / scale)
+      if (shift) {
+        last.recovered = { x: last.x + shift.dx * scale, y: last.y + shift.dy * scale }
+        return last.recovered
+      }
+    }
+    if (complete) {
+      const held = last.recovered ?? last
+      // 新掃描若已在另一處找到這個字，就採用該位置；手部造成的預測位移不會拉走舊框。
+      if (preview?.center && Math.hypot(scanned.x - held.x, scanned.y - held.y) > Math.min(preview.w, preview.h) / 2) return scanned
+      return held
+    }
+    return Math.hypot(last.x - predictedX, last.y - predictedY) <= tolerance ? last : null
   }
 }

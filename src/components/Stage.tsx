@@ -195,6 +195,7 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
   const source = ctx.getTransform()
   ctx.font = `700 ${Math.round(14 * px)}px Inter, system-ui, sans-serif`
   ctx.textBaseline = 'bottom'
+  const labels = []
   for (const g of reading.glyphs) {
     if (!g.valid) continue
     const r = map(g)
@@ -206,7 +207,7 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
       r.w / scale, r.h / scale, dx, dy)
     const anchor = anchors.position(g.trackId, now, center.x + dx * scale, center.y + dy * scale,
       shift && { x: center.x + shift.dx * scale, y: center.y + shift.dy * scale },
-      Math.max(scale, Math.min(r.w, r.h) * 0.15))
+      Math.max(scale, Math.min(r.w, r.h) * 0.15), g.count === 5, { level: current.levels[0], scale, w: r.w, h: r.h, center })
     if (!anchor) continue
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, anchor.x, anchor.y)
@@ -223,13 +224,17 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
     ctx.strokeStyle = color
     ctx.lineWidth = 1.5 * px
     ctx.strokeRect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad)
-    const label = String(g.count)
-    const tw = ctx.measureText(label).width + 8 * px
-    ctx.fillStyle = color
-    ctx.fillRect(r.x - pad, r.y - pad - 18 * px, tw, 18 * px)
-    ctx.fillStyle = 'white'
-    ctx.fillText(label, r.x - pad + 4 * px, r.y - pad - 2 * px)
+    labels.push({ text: String(g.count), color, x: r.x - pad, y: r.y - pad, transform: ctx.getTransform() })
     ctx.restore()
+  }
+  // 每個字有自己的追蹤位移與轉角；所有框線完成後，再依原位置畫標籤。
+  for (const label of labels) {
+    ctx.setTransform(label.transform)
+    const tw = ctx.measureText(label.text).width + 8 * px
+    ctx.fillStyle = label.color
+    ctx.fillRect(label.x, label.y - 18 * px, tw, 18 * px)
+    ctx.fillStyle = 'white'
+    ctx.fillText(label.text, label.x + 4 * px, label.y - 2 * px)
   }
   ctx.restore()
 }
