@@ -27,3 +27,8 @@ tests/photos/*
 !tests/photos/README.md
 
 /graphify-out/
+videos/
+
+# 評測樣本（真實畫面）；說明檔保留
+tests/eval/*
+!tests/eval/README.md
