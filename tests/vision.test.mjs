@@ -151,11 +151,11 @@ test('未完成字超過候選人數時，不讓可疑殘字灌高票數', () =>
   assert.equal(count(1).uncertain, 2)
 })
 
-test('全畫面的單橫需要相鄰正字佐證，書寫區可從第一筆開始', () => {
+test('全畫面及書寫區從第一筆開始計數', () => {
   const sheet = new Sheet(320, 200)
   sheet.tally(160, 40, 80, 1)
   const read = wholeFrame => readTallies(sheet.data, sheet.width, sheet.height, { wholeFrame, maxIncomplete: 1 })
-  assert.equal(read(true).total, 0)
+  assert.equal(read(true).total, 1)
   assert.equal(read(false).total, 1)
   sheet.tally(60, 40, 80, 5)
   assert.equal(read(true).total, 6)
@@ -176,4 +176,43 @@ test('真實照片：18 個手寫正字為 90 票（手機解析度）', { skip:
     assert.equal(r.complete, 18, name)
     assert.equal(r.uncertain, 0, name)
   }
+})
+
+test('直排正字的底橫靠近下一個兩畫字，另有孤立橫線', () => {
+  const sheet = new Sheet(320, 360)
+  sheet.tally(80, 15, 80, 5, { jitter: 0 })
+  const line = (x, y, u, v) => sheet.line(x, y, u, v, { r: 2 })
+  line(84, 125, 156, 125)
+  line(120, 125, 120, 192)
+  line(120, 158, 150, 158)
+  line(91, 158, 91, 192)
+  line(80, 202, 160, 202)
+  line(80, 232, 160, 232)
+  line(120, 236, 120, 306)
+  line(227, 330, 247, 330)
+  const result = readTallies(sheet.data, sheet.width, sheet.height, { wholeFrame: true, maxIncomplete: 1 })
+  assert.deepEqual(result.glyphs.filter(g => g.valid).map(g => g.count), [5, 5, 2])
+})
+
+test('直排下一字的第一筆算一票，旁邊錯開的橫線不算', () => {
+  const sheet = new Sheet(320, 240)
+  sheet.tally(50, 30, 80, 5)
+  sheet.tally(50, 135, 80, 1)
+  sheet.tally(190, 135, 80, 1)
+  const r = readTallies(sheet.data, sheet.width, sheet.height, { wholeFrame: true, maxIncomplete: 1 })
+  assert.equal(r.total, 6)
+})
+
+test('底橫另起筆且稍微下斜：依實際筆跡讀出三、四、五畫', () => {
+  const page = new Sheet(340, 280)
+  const draw = (x0, y0, x1, y1) => page.line(x0, y0, x1, y1, { r: 2 })
+  draw(100, 60, 184, 64)
+  draw(139, 72, 137, 126)
+  draw(138, 102, 183, 105)
+  const count = () => readTallies(page.data, page.width, page.height, { wholeFrame: true, maxIncomplete: 1 }).total
+  assert.equal(count(), 3)
+  draw(110, 90, 111, 129)
+  assert.equal(count(), 4)
+  draw(96, 143, 188, 148)
+  assert.equal(count(), 5)
 })

@@ -1,9 +1,10 @@
+import { blueInkGlyphs, firstPenStroke } from './pen-ink.ts'
 // 轉正：紙張整個斜斜的（手機沒拿正）時，先估計傾斜角度、把影像轉正再辨識。
 //
 // 辨識本身只容許筆畫傾斜約 16°；而且斜的字用正的框圍，框會比字大很多、跟鄰近的字重疊，
 // 上下兩個字容易被併成一個。轉正之後這些問題都消失，畫面標示再轉回原本的角度。
 import { distantGlyphs, type DetailFrame } from "./distant.ts"
-import { binarize, readTallies, type ReadOptions, type TallyReading } from './vision.ts'
+import { binarize, estimateStrokeWidth, readTallies, type ReadOptions, type TallyReading } from './vision.ts'
 
 /** 傾斜超過這個角度才轉正（小角度辨識本身就能處理，不必多花時間） */
 export const MIN_SKEW_DEG = 3
@@ -32,7 +33,9 @@ export function estimateSkew(data: Uint8ClampedArray, width: number, height: num
   }
   const { ink, meanLuma } = binarize(small, w, h)
   if (meanLuma < 40) return 0
-  // 只用「細」的墨跡：周圍 7×7 內墨跡不到一半。大片深色（桌面、手、陰影）整塊都是墨跡，
+  // 依筆寬選擇量測範圍，使粗麥克筆的長邊也能用來估計紙張方向。
+  const radius = Math.max(3, Math.min(16, Math.ceil(estimateStrokeWidth(ink, w, h) * 1.5)))
+  // 大片深色（桌面、手、陰影）整塊都是墨跡，
   // 它常貼著畫面邊緣，直角邊會把角度拉回 0°。
   const iw = w + 1, integral = new Int32Array(iw * (h + 1))
   for (let y = 0; y < h; y++) {
@@ -41,10 +44,10 @@ export function estimateSkew(data: Uint8ClampedArray, width: number, height: num
   }
   const xs: number[] = [], ys: number[] = []
   for (let y = 0; y < h; y++) {
-    const ya = Math.max(0, y - 3), yb = Math.min(h, y + 4)
+    const ya = Math.max(0, y - radius), yb = Math.min(h, y + radius + 1)
     for (let x = 0; x < w; x++) {
       if (!ink[y * w + x]) continue
-      const xa = Math.max(0, x - 3), xb = Math.min(w, x + 4)
+      const xa = Math.max(0, x - radius), xb = Math.min(w, x + radius + 1)
       const count = integral[yb * iw + xb] - integral[ya * iw + xb] - integral[yb * iw + xa] + integral[ya * iw + xa]
       if (count * 2 > (yb - ya) * (xb - xa)) continue
       xs.push(x - w / 2); ys.push(y - h / 2)
@@ -134,6 +137,28 @@ export function readUpright(data: Uint8ClampedArray, width: number, height: numb
     ? readTallies(upright.data, upright.width, upright.height, { ...options, valid: upright.valid })
     : readTallies(data, width, height, options)
   const skew = upright?.skew ?? null
+  if (options.wholeFrame !== undefined && !reading.tooDark) {
+    const source = upright ?? { data, width, height }
+    const blue = blueInkGlyphs(source.data, source.width, source.height, upright?.valid)
+    if (!blue.length && !reading.glyphs.some(g => g.valid && g.count >= 2)) {
+      const first = firstPenStroke(source.data, source.width, source.height)
+      if (first) blue.push(first)
+    }
+    const partials = blue.filter(g => g.count < 5)
+    for (const g of blue) {
+      if (g.count < 5 && partials.length > (options.maxIncomplete ?? Infinity)) continue
+      if (g.count === 1) g.clearFirstStroke = true
+      const intersects = (b: typeof g) => Math.min(g.x1, b.x1) >= Math.max(g.x0, b.x0) &&
+        Math.min(g.y1, b.y1) >= Math.max(g.y0, b.y0)
+      const existing = reading.glyphs.find(b => b.valid && b.count >= g.count && intersects(b))
+      if (existing) {
+        if (existing.count === 1 && g.clearFirstStroke) existing.clearFirstStroke = true
+        continue
+      }
+      reading.glyphs = reading.glyphs.filter(b => !intersects(b))
+      reading.glyphs.push(g)
+    }
+  }
   if (detail && !reading.tooDark) {
     const rotated = angle ? rotateUpright(detail.data, detail.width, detail.height, angle) : null
     const source = rotated ?? detail
@@ -153,6 +178,8 @@ export function readUpright(data: Uint8ClampedArray, width: number, height: numb
       })
       reading.glyphs.push({ ...box, strokes: g.strokes.map(map) })
     }
+  }
+  if ((detail || options.wholeFrame !== undefined) && !reading.tooDark) {
     reading.strokes = reading.glyphs.filter(g => g.valid).flatMap(g => g.strokes)
     reading.total = reading.strokes.length
     reading.complete = reading.glyphs.filter(g => g.valid && g.count === 5).length

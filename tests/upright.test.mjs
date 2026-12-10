@@ -27,3 +27,37 @@ test('遠景全畫面可讀到搜尋框內五個正字，且不重複計數', as
     assert.ok(g.y0 >= 418 && g.y1 <= 439 && g.x0 >= 210 && g.x1 <= 292)
   }
 })
+
+test('格線與筆尖陰影旁的藍筆第一橫可獨立計票', () => {
+  const sheet = new Sheet(420, 360, { gradient: 30, noise: 5 })
+  for (let y = 40; y < 360; y += 50) sheet.line(0, y, 419, y, { r: 1, ink: 175 })
+  sheet.dot(240, 115, 23, [70, 65, 145])
+  const read = () => readUpright(sheet.data, 420, 360, { wholeFrame: true, maxIncomplete: 1 }).reading
+  assert.equal(read().total, 0)
+  sheet.line(120, 136, 203, 138, { r: 1.8, ink: [63, 70, 135] })
+  const r = read()
+  assert.equal(r.total, 1)
+  assert.ok(r.glyphs.find(g => g.valid)?.clearFirstStroke)
+})
+
+test('白紙黑色麥克筆逐筆寫五個正字', () => {
+  for (const radius of [3, 7, 9]) for (let count = 0; count <= 25; count++) {
+    const page = new Sheet(650, 440, { gradient: 55, noise: 4 })
+    for (let k = 0; k < 5; k++) {
+      page.tally(22 + k % 3 * 200, 22 + Math.floor(k / 3) * 205, 145,
+        Math.max(0, Math.min(5, count - 5 * k)), { r: radius, tilt: 3, wobble: 1 })
+    }
+    const { reading } = readUpright(page.data, page.width, page.height, { wholeFrame: true, maxIncomplete: 1 })
+    assert.equal(reading.total, count, JSON.stringify({ radius, count }))
+  }
+})
+
+test('第一筆預覽支援粗黑筆，空白與大片遮擋維持零票', async () => {
+  const { firstPenStroke } = await import('../src/pen-ink.ts')
+  const page = new Sheet(420, 320, { gradient: 60 })
+  page.dot(330, 200, 38, 40)
+  const read = () => firstPenStroke(page.data, page.width, page.height)
+  assert.equal(read(), null)
+  page.line(70, 95, 165, 98, { r: 8, ink: 35 })
+  assert.equal(read()?.count, 1)
+})

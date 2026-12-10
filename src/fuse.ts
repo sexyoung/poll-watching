@@ -27,6 +27,10 @@ export interface Motion { dx: number; dy: number; angle: number; cx: number; cy:
 
 interface Shape { boxes: { orientation: Stroke['orientation'] | null; box: Box; stroke?: Stroke }[]; w: number; h: number }
 interface Track {
+  id: number
+  clearFirstStroke?: boolean
+  observedX: number
+  observedY: number
   /** 字的中心，原影像座標（隨晃動更新到最新影格） */
   x: number
   y: number
@@ -41,6 +45,7 @@ export const FUSE_WINDOW_MS = 1500
 const PRESENCE = 0.5
 
 export class GlyphFusion {
+  private nextId = 0
   private tracks: Track[] = []
   private last: FusionFrame | null = null
   readonly windowMs: number
@@ -71,7 +76,10 @@ export class GlyphFusion {
     // 由近到遠配對：距離小於字的一半大小
     const pairs: { track: Track; obs: (typeof seen)[number]; d: number }[] = []
     for (const track of this.tracks) for (const obs of seen) {
-      const d = Math.hypot(track.x - obs.x, track.y - obs.y)
+      const moved = Math.hypot(track.x - obs.x, track.y - obs.y)
+      // 手和筆可能帶偏全畫面位移；也用最近實際讀到的位置配對，避免同一筆開出兩條紀錄。
+      const stationary = Math.hypot(track.observedX - obs.x, track.observedY - obs.y)
+      const d = Math.min(moved, stationary)
       // 中心靠近，或一個的中心落在另一個的字框內（例如這張只認出上橫，中心偏在字的頂端）
       const inside = (a: { x: number; y: number }, b: { x: number; y: number; shape: Shape }) =>
         Math.abs(a.x - b.x) <= b.shape.w / 2 && Math.abs(a.y - b.y) <= b.shape.h / 2
@@ -84,13 +92,15 @@ export class GlyphFusion {
       matchedTracks.add(p.track); matchedObs.add(p.obs)
       // 位置與形狀用這次看到的；但這次的畫數比之前看到的少（只認出一部分）時，保留完整的形狀，
       // 位置也照舊（已經隨晃動更新過），框才不會縮成一小段。
+      p.track.observedX = p.obs.x
+      p.track.observedY = p.obs.y
       const before = p.track.shape.boxes.length
       if (p.obs.shape.boxes.length >= before) { p.track.x = p.obs.x; p.track.y = p.obs.y; p.track.shape = p.obs.shape }
       p.track.samples.push({ t, count: p.obs.count })
     }
     for (const track of this.tracks) if (!matchedTracks.has(track)) track.samples.push({ t, count: 0 })
     for (const obs of seen) if (!matchedObs.has(obs)) {
-      this.tracks.push({ x: obs.x, y: obs.y, shape: obs.shape, samples: [{ t, count: obs.count }], born: t })
+      this.tracks.push({ id: this.nextId++, clearFirstStroke: obs.clearFirstStroke, observedX: obs.x, observedY: obs.y, x: obs.x, y: obs.y, shape: obs.shape, samples: [{ t, count: obs.count }], born: t })
     }
     // 丟掉太舊的紀錄；最近都沒出現的字整個丟掉
     for (const track of this.tracks) track.samples = track.samples.filter(s => s.t >= t - this.windowMs)
@@ -113,8 +123,11 @@ export class GlyphFusion {
       const present = track.samples.filter(s => s.count > 0)
       if (present.length / track.samples.length < PRESENCE) continue
       // 新出現的字要再看到一次才顯示（偶發的誤判不會冒出來）；剛開始辨識的第一張例外，不必等
-      if (present.length < 2 && track.born !== this.start) continue
-      glyphs.push(place(track, mode(present.map(s => s.count)), frame))
+      if (present.length < 2 && track.born !== this.start && !track.clearFirstStroke) continue
+      // 同一位置已重複看清五畫，短暫斷筆不應讓已完成的字倒退。
+      const confirmedFull = present.filter(s => s.count === 5).length >= 2
+      const count = confirmedFull ? 5 : mode(present.map(s => s.count))
+      glyphs.push(place(track, count, frame))
     }
     return {
       ...frame.r,
@@ -172,7 +185,7 @@ function observe(g: Glyph, frame: FusionFrame) {
     w: (g.x1 - g.x0 + 1) / frame.scale,
     h: (g.y1 - g.y0 + 1) / frame.scale,
   }
-  return { x: center.x, y: center.y, shape, count: g.count }
+  return { x: center.x, y: center.y, shape, count: g.count, clearFirstStroke: g.clearFirstStroke }
 }
 
 /** 把字放回這張影格的辨識座標（形狀用最近一次看到的樣子；畫數用投票結果） */
@@ -182,5 +195,5 @@ function place(track: Track, count: number, frame: FusionFrame): Glyph {
   const [outline, ...rest] = track.shape.boxes
   // 最近一次看到的筆畫數可能跟投票結果不同；顯示時取前 count 畫（依筆順位置不重要，只是標示）
   const strokes = rest.slice(0, count).map(({ box, stroke }) => ({ ...stroke!, ...abs(box) }))
-  return { ...abs(outline.box), strokes, count, valid: true }
+  return { ...abs(outline.box), strokes, count, valid: true, trackId: track.id }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { pyramid, estimateShift, estimateMotion, THUMB_WIDTH } from '../src/track.ts'
+import { pyramid, estimateShift, estimateMotion, locateGlyph, OverlayAnchors, THUMB_WIDTH } from '../src/track.ts'
 import { Sheet } from './synth.mjs'
 
 // 縮圖：寫了幾個正字的紙（追蹤靠的就是字和線的紋理）
@@ -56,4 +56,40 @@ test('紙面同時平移和旋轉時，追蹤能找回兩種方向的角度', ()
     assert.ok(Math.abs(motion.angle-angle) < Math.PI/180)
     assert.ok(Math.abs(motion.dx-4) < 1 && Math.abs(motion.dy+3) < 1)
   }
+})
+
+test('紙面靜止、手在下半部移動時，字框留在紙上', () => {
+  function withHand(left) {
+    const { w, h, px } = frame(0, 0).levels[0]
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const hand = ((x - left) / 66) ** 2 + ((y - 214) / 74) ** 2 < 1
+      const i = y * w + x
+      data.fill(hand ? 92 : 209 + px[i], 4 * i, 4 * i + 3)
+    }
+    return pyramid(data, w, h)
+  }
+  const m = estimateMotion(withHand(102), withHand(73))
+  assert.ok(Math.hypot(m.dx, m.dy) < 1 && Math.abs(m.angle) < Math.PI / 180, JSON.stringify(m))
+})
+
+
+test('逐字核對會忽略錯誤的整頁位移，遮住筆跡時停止畫框', () => {
+  const base = frame(0, 0).levels[0]
+  const locate = (target, dx, dy) => locateGlyph(base, target, 30, 40, 40, 40, dx, dy)
+  assert.deepEqual(locate(base, 25, 18), { dx: 0, dy: 0 })
+  assert.deepEqual(locate(frame(9, -6).levels[0], 10, -5), { dx: 9, dy: -6 })
+  const covered = { ...base, px: new Float32Array(base.px.length) }
+  assert.equal(locate(covered, 0, 0), null)
+})
+
+test('已核對的框可跨過短暫失配，移動、換字或逾時則隱藏', () => {
+  const anchors = new OverlayAnchors()
+  const match = { x: 30, y: 40 }
+  anchors.position(1, 0, 29, 40, match, 3)
+  assert.equal(anchors.position(1, 150, 31, 40, null, 3)?.x, 30)
+  assert.equal(anchors.position(1, 160, 40, 40, null, 3), null)
+  assert.equal(anchors.position(2, 170, 30, 40, null, 3), null)
+  anchors.prune(251)
+  assert.equal(anchors.position(1, 251, 30, 40, null, 3), null)
 })

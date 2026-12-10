@@ -25,6 +25,7 @@ const workCtx = work.getContext('2d', { willReadFrequently: true })!
 function grab(img: CanvasImageSource, x: number, y: number, w: number, h: number, scale: number) {
   work.width = Math.max(16, Math.round(w * scale))
   work.height = Math.max(16, Math.round(h * scale))
+  workCtx.imageSmoothingQuality = 'high'
   workCtx.drawImage(img, x, y, w, h, 0, 0, work.width, work.height)
   return { data: workCtx.getImageData(0, 0, work.width, work.height).data, width: work.width, height: work.height }
 }
@@ -35,6 +36,7 @@ const thumbCtx = thumbCanvas.getContext('2d', { willReadFrequently: true })!
 export function thumbOf({ img, w, h }: Frame): Pyramid {
   const tw = THUMB_WIDTH, th = Math.max(8, Math.round(h * THUMB_WIDTH / w))
   if (thumbCanvas.width !== tw || thumbCanvas.height !== th) { thumbCanvas.width = tw; thumbCanvas.height = th }
+  thumbCtx.imageSmoothingQuality = 'high'
   thumbCtx.drawImage(img, 0, 0, w, h, 0, 0, tw, th)
   return pyramid(thumbCtx.getImageData(0, 0, tw, th).data, tw, th)
 }

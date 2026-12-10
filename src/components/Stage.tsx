@@ -3,7 +3,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { CORNER_NAMES, orderCorners, type Rect } from '../geometry'
 import { thumbOf, type Frame } from '../capture'
-import { THUMB_WIDTH, estimateMotion } from '../track'
+import { THUMB_WIDTH, estimateMotion, locateGlyph, OverlayAnchors } from '../track'
 import type { FreeFrame } from '../recognizer'
 import type { Point, SheetReading } from '../sheet'
 
@@ -44,20 +44,21 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
 
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!
+    const anchors = new OverlayAnchors()
     let raf = 0
     const render = () => {
       raf = requestAnimationFrame(render)
       const f = latest.current.frame()
       if (!f) return
-      const { img, w, h } = f
+      const { w, h } = f
       const el = canvas.current!
       if (el.width !== w || el.height !== h) { el.width = w; el.height = h }
-      ctx.drawImage(img, 0, 0, w, h)
+      ctx.clearRect(0, 0, w, h)
       const px = 1 / Math.max(0.01, fit(w, h).scale) // 一個螢幕像素等於多少影像像素
       const s = scene.current
       if (s.mode === 'ballot') return
       if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.sheet)
-      else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.free)
+      else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.free, anchors)
     }
     raf = requestAnimationFrame(render)
     return () => cancelAnimationFrame(raf)
@@ -153,8 +154,11 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
   )
 }
 
-function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null) {
+function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null, anchors: OverlayAnchors) {
   const { w, h } = f
+  const now = performance.now()
+  anchors.prune(now)
+  const current = shown && thumbOf(f)
   if (rect) {
     // 範圍外變暗
     ctx.fillStyle = 'rgba(8, 18, 14, 0.5)'
@@ -168,16 +172,13 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
     ctx.strokeRect(rect.x, rect.y, rect.w, rect.h)
     ctx.setLineDash([])
   }
-  if (!shown) return
+  if (!shown || !current) return
   const { r: reading, rect: readingRect, scale: readingScale } = shown
 
   ctx.save()
   // 辨識結果是幾張之前的影格：依畫面移動把標示對到目前畫面
-  const motion = estimateMotion(shown.thumb, thumbOf(f))
+  const motion = estimateMotion(shown.thumb, current)
   const scale = w / THUMB_WIDTH
-  ctx.translate(w / 2 + motion.dx * scale, h / 2 + motion.dy * scale)
-  ctx.rotate(motion.angle)
-  ctx.translate(-w / 2, -h / 2)
   ctx.translate(readingRect.x, readingRect.y)
   if (shown.skew) {
     const { angle, cx, cy, rx, ry } = shown.skew
@@ -191,16 +192,32 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
     w: (b.x1 - b.x0 + 1) / readingScale,
     h: (b.y1 - b.y0 + 1) / readingScale,
   })
-  for (const s of reading.strokes) {
-    const r = map(s)
-    ctx.fillStyle = s.orientation === 'h' ? 'rgba(40, 170, 90, 0.5)' : 'rgba(60, 140, 240, 0.5)'
-    ctx.fillRect(r.x, r.y, r.w, r.h)
-  }
+  const source = ctx.getTransform()
   ctx.font = `700 ${Math.round(14 * px)}px Inter, system-ui, sans-serif`
   ctx.textBaseline = 'bottom'
   for (const g of reading.glyphs) {
     if (!g.valid) continue
     const r = map(g)
+    const center = source.transformPoint({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
+    const x = (center.x - w / 2) / scale, y = (center.y - h / 2) / scale
+    const c = Math.cos(motion.angle), s = Math.sin(motion.angle)
+    const dx = motion.dx + (c - 1) * x - s * y, dy = motion.dy + s * x + (c - 1) * y
+    const shift = locateGlyph(shown.thumb.levels[0], current.levels[0], center.x / scale, center.y / scale,
+      r.w / scale, r.h / scale, dx, dy)
+    const anchor = anchors.position(g.trackId, now, center.x + dx * scale, center.y + dy * scale,
+      shift && { x: center.x + shift.dx * scale, y: center.y + shift.dy * scale },
+      Math.max(scale, Math.min(r.w, r.h) * 0.15))
+    if (!anchor) continue
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, anchor.x, anchor.y)
+    ctx.rotate(motion.angle)
+    ctx.translate(-center.x, -center.y)
+    ctx.transform(source.a, source.b, source.c, source.d, source.e, source.f)
+    for (const stroke of g.strokes) {
+      const box = map(stroke)
+      ctx.fillStyle = stroke.orientation === 'h' ? 'rgba(40, 170, 90, 0.5)' : 'rgba(60, 140, 240, 0.5)'
+      ctx.fillRect(box.x, box.y, box.w, box.h)
+    }
     const pad = 3 * px
     const color = g.count === 5 ? '#2e9e5b' : '#f08a24'
     ctx.strokeStyle = color
@@ -212,6 +229,7 @@ function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rec
     ctx.fillRect(r.x - pad, r.y - pad - 18 * px, tw, 18 * px)
     ctx.fillStyle = 'white'
     ctx.fillText(label, r.x - pad + 4 * px, r.y - pad - 2 * px)
+    ctx.restore()
   }
   ctx.restore()
 }

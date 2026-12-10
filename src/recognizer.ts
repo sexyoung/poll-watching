@@ -1,3 +1,4 @@
+import { firstPenStroke } from './pen-ink'
 // 辨識排程：把影格送到背景執行緒（worker.ts），收回結果後做跨影格投票（vote.ts）。
 // 一次只送一張；做完馬上拍下一張（不必固定等待）。不依賴 React，方便單獨理解與測試。
 import { readUpright, type Skew } from "./upright.ts"
@@ -26,6 +27,7 @@ export class Recognizer {
   private pending = new Map<number, Pending>()
   private nextJob = 1
   private generation = 0 // 換畫面來源、模式、範圍時加一，舊的辨識結果就不採用
+  private waitingForFirst = false
   private busy = false
   private running = false
   private frame = 0
@@ -54,6 +56,7 @@ export class Recognizer {
   /** 畫面來源、模式、範圍改變：丟掉進行中的結果與投票紀錄 */
   restart() {
     this.generation++
+    this.waitingForFirst = false
     this.nextScanAt = 0
     this.voter.clear()
     this.fusion.clear()
@@ -80,6 +83,14 @@ export class Recognizer {
     const id = this.nextJob++
     const job = { ...c.job, id } as Job
     this.pending.set(id, { highRes: job.kind === 'sheet' || !!job.detail, gen: this.generation, ...('free' in c ? { free: c.free } : { sheet: c.sheet }) })
+    if (this.waitingForFirst && job.kind === 'free' && 'free' in c) {
+      const first = firstPenStroke(job.data, job.width, job.height)
+      if (first) {
+        const r: TallyReading = { glyphs: [first], strokes: first.strokes, total: 1, complete: 0,
+          uncertain: 0, strokeWidth: 1, ruledLines: [], occluded: false, tooDark: false }
+        this.onFree({ frame: { ...c.free, r, skew: null }, steady: false })
+      }
+    }
     this.busy = true
     if (this.worker) {
       const buffers = [job.data.buffer]
@@ -119,6 +130,7 @@ export class Recognizer {
     // 總數再做一次投票，只用來判斷「穩不穩定」與「太暗」（太暗的影格記成 -1，多數影格都太暗時才顯示）
     this.voter.push(now, r.tooDark ? -1 : fused.r.total, fused)
     const vote = this.voter.result()!
+    this.waitingForFirst = !r.tooDark && fused.r.total === 0
     this.onFree({ frame: vote.value === -1 ? vote.data : fused, steady: isSteady(vote) })
   }
 

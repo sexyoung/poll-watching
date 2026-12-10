@@ -28,9 +28,11 @@ button, label { font: inherit; color: inherit; }
 /* 畫面：等比例完整顯示整個相機影像 */
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; cursor: crosshair; touch-action: none; }
 #stage.on { display: block; }
-#app.sheet-mode #stage { height: calc(100% - var(--stage-b, 0px)); }
-/* 影片只當作影像來源；不用 display:none，以免部分瀏覽器停止解碼 */
+#app.sheet-mode :is(#video, #stage) { height: calc(100% - var(--stage-b, 0px)); }
+/* 相機預覽由影片直接呈現，透明畫布只畫辨識框。 */
 #video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+#video.on { inset: 0; width: 100%; height: 100%; opacity: 1; object-fit: contain; }
 
 /* 浮在畫面上的玻璃質感元件 */
 .tools, .hud, .sheet, #toast, #helpPanel, #rolePanel {
@@ -254,7 +256,7 @@ button, label { font: inherit; color: inherit; }
 /* 橫向：保留完整預覽高度，候選人從右欄上下捲動。收合後回到下方單列。 */
 @media (orientation: landscape) and (min-width: 560px) {
   #app { --rail: clamp(210px, 27vw, 360px); }
-  #app.sheet-mode:not(.sheet-folded) #stage {
+  #app.sheet-mode:not(.sheet-folded) :is(#video, #stage) {
     left: var(--safe-l);
     width: calc(100% - var(--rail) - var(--safe-r) - var(--safe-l) - 24px);
     height: 100%;

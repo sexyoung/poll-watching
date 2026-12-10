@@ -98,9 +98,12 @@ export function estimateMotion(from: Pyramid, to: Pyramid) {
   const points: number[] = []
   for (let y = 2; y < a.h - 2; y += 3) for (let x = 2; x < a.w - 2; x += 3) {
     const i = y * a.w + x
-    if (Math.abs(a.px[i]) > 10 || Math.abs(a.px[i-1] - a.px[i+1]) + Math.abs(a.px[i-a.w] - a.px[i+a.w]) >= 6) points.push(i)
+    // 局部墨跡與邊緣能定位紙面；大面積同色的手掌不能。
+    const surround = (a.px[i-2] + a.px[i+2] + a.px[i-2*a.w] + a.px[i+2*a.w]) / 4
+    const edge = Math.abs(a.px[i-1] - a.px[i+1]) + Math.abs(a.px[i-a.w] - a.px[i+a.w])
+    if (surround - a.px[i] > 5 || edge >= 6) points.push(i)
   }
-  if (points.length < 12) return { ...shift, angle: 0 }
+  if (points.length < 12) return { dx: 0, dy: 0, angle: 0 }
   function error(dx: number, dy: number, angle: number) {
     const c = Math.cos(angle), s = Math.sin(angle)
     let sum = 0, used = 0
@@ -133,4 +136,61 @@ export function estimateMotion(from: Pyramid, to: Pyramid) {
     }
   }
   return { dx: dx * 2, dy: dy * 2, angle }
+}
+
+// 在字本身的縮圖上核對位移。相機的整體移動只是搜尋起點，手掌遮住字時暫停畫框。
+export function locateGlyph(from: Level, to: Level, x: number, y: number, width: number, height: number,
+  predictedX: number, predictedY: number) {
+  if (from.w !== to.w || from.h !== to.h) return null
+  const rx = Math.max(2, Math.ceil(width / 2)), ry = Math.max(2, Math.ceil(height / 2))
+  const samples: { x: number; y: number; value: number }[] = []
+  let sum = 0, square = 0
+  for (let j = Math.max(0, Math.round(y) - ry); j <= Math.min(from.h - 1, Math.round(y) + ry); j += Math.max(1, Math.floor(ry / 5))) {
+    for (let i = Math.max(0, Math.round(x) - rx); i <= Math.min(from.w - 1, Math.round(x) + rx); i += Math.max(1, Math.floor(rx / 5))) {
+      const value = from.px[j * from.w + i]
+      samples.push({ x: i, y: j, value })
+      sum += value
+      square += value * value
+    }
+  }
+  const n = samples.length
+  const variance = square - sum * sum / n
+  if (!n || variance < 9 * n) return null
+  let best = 0.65, match = null
+  for (const [cx, cy] of [[0, 0], [Math.round(predictedX), Math.round(predictedY)]]) {
+    for (let dy = cy - 2; dy <= cy + 2; dy++) for (let dx = cx - 2; dx <= cx + 2; dx++) {
+      const first = samples[0], last = samples[n - 1]
+      if (first.x + dx < 0 || first.y + dy < 0 || last.x + dx >= to.w || last.y + dy >= to.h) continue
+      let total = 0, energy = 0, product = 0
+      for (const p of samples) {
+        const v = to.px[(p.y + dy) * to.w + p.x + dx]
+        total += v; energy += v * v; product += v * p.value
+      }
+      const targetVariance = energy - total * total / n
+      if (targetVariance < 9 * n) continue
+      const score = (product - sum * total / n) / Math.sqrt(variance * targetVariance)
+      if (score > best) { best = score; match = { dx, dy } }
+    }
+  }
+  return match
+}
+
+// 短暫失配只保留最後核對過的位置。畫面已明顯移動或持續失配時就撤框。
+export class OverlayAnchors {
+  private anchors = new Map<number, { x: number; y: number; time: number }>()
+
+  prune(now: number) {
+    for (const [id, point] of this.anchors) if (now - point.time > 250) this.anchors.delete(id)
+  }
+
+  position(id: number | undefined, now: number, predictedX: number, predictedY: number,
+    matched: { x: number; y: number } | null, tolerance: number) {
+    if (matched) {
+      if (id !== undefined) this.anchors.set(id, { ...matched, time: now })
+      return matched
+    }
+    const last = id === undefined ? undefined : this.anchors.get(id)
+    if (!last || now - last.time > 250 || Math.hypot(last.x - predictedX, last.y - predictedY) > tolerance) return null
+    return last
+  }
 }

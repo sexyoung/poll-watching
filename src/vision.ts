@@ -21,6 +21,8 @@ export interface Stroke extends Box {
 }
 
 export interface Glyph extends Box {
+  clearFirstStroke?: boolean
+  trackId?: number
   strokes: Stroke[]
   count: number
   /** 筆畫數量及相對位置符合「正」字的筆順前綴 */
@@ -54,7 +56,7 @@ function emptyReading(strokeWidth = 0, tooDark = false): TallyReading {
 }
 
 /** 將 RGBA 影像二值化，回傳墨跡遮罩（1 = 墨跡）。 */
-export function binarize(data: Uint8ClampedArray, width: number, height: number): { ink: Uint8Array; loose: Uint8Array; contrast: Float32Array; meanLuma: number } {
+export function binarize(data: Uint8ClampedArray, width: number, height: number, enhanceBlue = false): { ink: Uint8Array; loose: Uint8Array; contrast: Float32Array; meanLuma: number } {
   const n = width * height
   const luma = new Uint8Array(n)
   let sum = 0
@@ -63,8 +65,10 @@ export function binarize(data: Uint8ClampedArray, width: number, height: number)
     // 忽略紅色：記票紙的表格線、格內數字（5、10…100）、標題都是紅色印刷，
     // 取「亮度」與「紅色通道」較亮者，紅色印刷會跟白紙一樣亮，黑筆、藍筆仍然是暗的。
     const v = Math.max((77 * data[p] + 150 * data[p + 1] + 29 * data[p + 2]) >> 8, data[p])
-    luma[i] = v
-    sum += v
+    // 藍筆在淡筆畫處仍有色差，保留它與灰色紙線之間的對比。
+    const blueInk = Math.max(0, data[p + 2] - Math.max(data[p], data[p + 1]))
+    luma[i] = Math.max(0, v - (enhanceBlue ? blueInk : 0))
+    sum += luma[i]
   }
   const meanLuma = sum / n
 
@@ -211,7 +215,7 @@ function openLines(ink: Uint8Array, width: number, height: number, length: numbe
 
 interface Component extends Box { pixels: number; darkness: number }
 
-function components(mask: Uint8Array, width: number, height: number, label = new Int32Array(width * height), weight?: Float32Array): Component[] {
+export function components(mask: Uint8Array, width: number, height: number, label = new Int32Array(width * height), weight?: Float32Array): Component[] {
   const result: Component[] = []
   const stack: number[] = []
   for (let start = 0; start < mask.length; start++) {
@@ -583,7 +587,7 @@ export interface ReadOptions {
 
 export function readTallies(data: Uint8ClampedArray, width: number, height: number, options: ReadOptions = {}): TallyReading {
   if (width < 16 || height < 16 || data.length !== width * height * 4) return emptyReading()
-  const { ink, loose, contrast, meanLuma } = binarize(data, width, height)
+  const { ink, loose, contrast, meanLuma } = binarize(data, width, height, options.wholeFrame !== undefined)
   if (meanLuma < 40) return emptyReading(0, true)
   const valid = options.valid
   if (valid) for (let i = 0; i < valid.length; i++) if (!valid[i]) { ink[i] = 0; loose[i] = 0 }
@@ -655,20 +659,32 @@ export function readTallies(data: Uint8ClampedArray, width: number, height: numb
   const thin = candidates.filter(s => s.pixels / s.length < tuning.thin * t && s.pixels / s.length >= 0.9 &&
     !isResidue(s) && !faint(s) && s.length >= 0.25 * typical && s.length <= 4 * typical)
   const grouped = repairGlyphs(groupGlyphs(strokes, t), thin, t)
-  const ambiguous = grouped.filter(g => g.valid && g.count < 5).length > (options.maxIncomplete ?? Infinity)
   if (options.wholeFrame) {
     const complete = grouped.filter(g => g.valid && g.count === 5)
     for (const g of grouped) {
+      // 沒有完整字作尺寸參照時，避開頁首印刷字中形似兩三畫的小碎段。
+      if (!complete.length && g.count < 5 && g.x1 - g.x0 + 1 < 0.035 * Math.min(width, height)) g.valid = false
       if (!g.valid || g.count !== 1) continue
-      // 第一筆需與鄰近正字的上橫大小、書寫行位置相符。
+      const stroke = g.strokes[0]
+      if (grouped.length === 1 && stroke.length >= Math.max(10, 5 * t) &&
+          stroke.length < 0.55 * width && stroke.darkness / stroke.pixels > 0.25) {
+        g.clearFirstStroke = true
+        continue
+      }
+      // 紙面上還有其他線段時，用鄰近完整字的排列佐證單橫。
       g.valid = complete.some(ref => {
         const width = ref.x1 - ref.x0 + 1
         const gap = Math.max(g.x0 - ref.x1, ref.x0 - g.x1)
-        return gap >= 0 && gap <= width && Math.abs(g.y0 - ref.y0) <= 0.25 * (ref.y1 - ref.y0) &&
-          g.strokes[0].length >= 0.45 * width && g.strokes[0].length <= 1.3 * width
+        const height = ref.y1 - ref.y0 + 1
+        const sameRow = gap >= 0 && gap <= width && Math.abs(g.y0 - ref.y0) <= 0.25 * height
+        const below = g.y0 - ref.y1
+        const nextRow = below > 0 && below <= 0.65 * height &&
+          Math.abs((g.x0 + g.x1) - (ref.x0 + ref.x1)) <= 0.45 * width
+        return (sameRow || nextRow) && g.strokes[0].length >= 0.45 * width && g.strokes[0].length <= 1.3 * width
       })
     }
   }
+  const ambiguous = grouped.filter(g => g.valid && g.count < 5).length > (options.maxIncomplete ?? Infinity)
   const glyphs = grouped.map(g => ambiguous && g.valid && g.count < 5 ? { ...g, valid: false } : g)
   const accepted = glyphs.filter(g => g.valid).flatMap(g => g.strokes)
   return {
@@ -707,10 +723,12 @@ function makeGlyph(strokes: Stroke[], t: number): Glyph {
     if (left) valid &&= cx(left) < cx(stem) - t && cx(left) >= top.x0 - pad &&
       // 左短豎的頂端常比中短橫高（寫成「止」的樣子），只要在上橫下方就好。
       left.y0 > cy(top) + t && left.y0 <= cy(middle) + pad && left.y1 > cy(middle) + t
+    // 底橫常另起一筆，略向下彎；容許收筆空隙隨整個字寬改變。
+    const bottomGap = Math.max(pad, top.length * 0.25)
     if (bottom) valid &&= spans(bottom, stem) && spans(bottom, left) &&
-      cy(bottom) > cy(middle) + t && Math.abs(cy(bottom) - stem.y1) <= Math.max(pad, 0.3 * stem.length) &&
+      cy(bottom) > cy(middle) + t && Math.abs(cy(bottom) - stem.y1) <= Math.max(bottomGap, 0.3 * stem.length) &&
       // 豎畫常穿過底橫一點才收筆
-      cy(bottom) - left.y1 <= pad && left.y1 - cy(bottom) <= Math.max(pad, 0.3 * stem.length)
+      cy(bottom) - left.y1 <= bottomGap && left.y1 - cy(bottom) <= Math.max(pad, 0.3 * stem.length)
   }
   return { ...box, strokes, count: strokes.length, valid }
 }
@@ -793,19 +811,24 @@ function groupGlyphs(strokes: Stroke[], t: number): Glyph[] {
   let merged = true
   while (merged) {
     merged = false
-    outer: for (let i = 0; i < glyphs.length; i++) {
+    let best: { a: Glyph; b: Glyph; combined: Glyph; gap: number } | undefined
+    for (let i = 0; i < glyphs.length; i++) {
       for (let j = i + 1; j < glyphs.length; j++) {
         const a = glyphs[i], b = glyphs[j]
         if (a.count + b.count > 5 || !near(a, b)) continue
         const combined = makeGlyph([...a.strokes, ...b.strokes], t)
         if (!combined.valid) continue
-        glyphs = glyphs.filter(g => g !== a && g !== b)
-        glyphs.push(combined)
-        merged = true
-        break outer
+        const gap = Math.max(0, a.y0 - b.y1, b.y0 - a.y1)
+        if (!best || gap < best.gap) best = { a, b, combined, gap }
       }
     }
-    if (merged) continue
+    if (best) {
+      const { a, b, combined } = best
+      glyphs = glyphs.filter(g => g !== a && g !== b)
+      glyphs.push(combined)
+      merged = true
+      continue
+    }
     // 拆成三塊的字（例如上橫、中豎＋中短橫、左短豎＋底橫各自分開），任兩塊合起來都不合法，要三塊一起合。
     triple: for (let i = 0; i < glyphs.length; i++) {
       for (let j = i + 1; j < glyphs.length; j++) {

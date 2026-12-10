@@ -82,3 +82,35 @@ test('第一張影格（例如剛開相機）直接顯示，不必等', () => {
   const r = fusion.push(0, frame(GRID), null)
   assert.equal(r.total, 90)
 })
+
+test('重複看清五畫後，短暫漏畫仍保留五票，持續變化則更新', () => {
+  const fusion = new GlyphFusion()
+  const push = (time, count) => fusion.push(time, frame([{ x: 100, y: 100, count }]), still)
+  push(0, 5)
+  const id = push(100, 5).glyphs[0].trackId
+  for (const t of [200, 300, 400]) {
+    const r = push(t, 3)
+    assert.equal(r.total, 5)
+    assert.equal(r.glyphs[0].trackId, id)
+  }
+  push(1500, 3)
+  assert.equal(push(1700, 3).total, 3)
+})
+
+test('空白之後首次看清第一橫就顯示一票', () => {
+  const fusion = new GlyphFusion()
+  assert.equal(fusion.push(0, frame([]), still).total, 0)
+  const first = frame([{ x: 100, y: 100, count: 1 }])
+  first.r.glyphs[0].clearFirstStroke = true
+  assert.equal(fusion.push(100, first, still).total, 1)
+})
+
+test('筆在移動時，同一條留在紙面的第一橫仍算一票', () => {
+  const fusion = new GlyphFusion()
+  fusion.push(0, frame([]), still)
+  const f = frame([{ x: 100, y: 100, count: 1 }])
+  f.r.glyphs[0].clearFirstStroke = true
+  for (const time of [100, 200, 300]) {
+    assert.equal(fusion.push(time, f, { ...still, dx: 48 }).total, 1)
+  }
+})

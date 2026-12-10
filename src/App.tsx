@@ -252,9 +252,9 @@ export function App() {
 
   return (
     <main id="app" ref={app} className={sheetVisible ? (folded ? 'sheet-mode sheet-folded' : 'sheet-mode') : undefined}>
+      <video id="video" className={source ? 'on' : undefined} ref={video} onResize={syncVideoSize} autoPlay muted playsInline />
       <Stage visible={!!source} scene={scene} frame={frame}
         onRoi={setRoi} onCorners={setCorners} onTouch={() => { setHelpOpen(false); if (roleCancelable) setRoleOpen(false) }} />
-      <video id="video" ref={video} onResize={syncVideoSize} autoPlay muted playsInline />
 
       {/* 尚未開啟相機時：跟相機畫面同一個版面，只是沒有影像 */}
       <section id="empty" hidden={!!source} className={roleOpen ? 'covered' : undefined}>
