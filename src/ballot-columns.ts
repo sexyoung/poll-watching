@@ -1,6 +1,7 @@
 // Read a row of printed candidate boxes on a yellow mayoral ballot. Sample
 // relative to the upper paper edge so a tilted or bowed sheet can still be read.
 import { components } from './vision.ts'
+import type { Rect } from './geometry'
 import { readBallot } from './ballot.ts'
 
 type Pixels = Uint8Array | Uint8ClampedArray
@@ -11,6 +12,7 @@ export interface Match {
   scores: number[]
 }
 export interface ColumnReading {
+  bounds?: Rect
   present: boolean
   match?: Match
 }
@@ -23,7 +25,7 @@ export function readColumns(
   count: number,
   zoneBottom = 1,
 ): ColumnReading {
-  const step = Math.max(2, Math.round(Math.max(width, height) / 350))
+  const step = Math.max(2, Math.round(Math.max(width, height) / 640))
   const w = Math.ceil(width / step),
     h = Math.ceil(height / step)
   const mask = new Uint8Array(w * h)
@@ -39,6 +41,7 @@ export function readColumns(
   const regions = components(mask, w, h, labels)
   let present = false
   let match: Match | undefined
+  let bounds: Rect | undefined
   for (let id = 0; id < regions.length; id++) {
     const { x0, x1, y0, y1, pixels: area } = regions[id]
     if (((y0 + y1) * step) / 2 > height * zoneBottom) continue
@@ -73,6 +76,10 @@ export function readColumns(
     if (sealX.length < area * 0.007) continue
     const sealCenter = median(sealX)
     present = true
+    // Keep the whole paper visible even before the portraits are in focus.
+    const x = Math.max(0, (x0 - 1) * step), y = Math.max(0, (y0 - 1) * step)
+    const paper = { x, y, w: Math.min(width, (x1 + 2) * step) - x, h: Math.min(height, (y1 + 2) * step) - y }
+    if (!match && (!bounds || paper.w * paper.h > bounds.w * bounds.h)) bounds = paper
     if (y0 === 0) continue
     const origin = x0 * step,
       end = x1 * step
@@ -163,7 +170,7 @@ export function readColumns(
           start - p * 0.46 < 0 ||
           last + p * 0.46 >= width ||
           start < origin + p * 0.9 ||
-          start - sealCenter < p * 1.15 ||
+          start - sealCenter < p * 1.35 ||
           start - sealCenter > p * 2.65
         )
           continue
@@ -217,15 +224,18 @@ export function readColumns(
       sharpness.push(detail / sampleCount)
       // A small closed impression darkens opposite sides of a circle. A long
       // printed rule only darkens two sides. Compare with nearby paper.
-      for (let x = Math.ceil(center - spacing * 0.32); x < center + spacing * 0.32; x += 2) {
+      // A distant stamp can be just a few pixels across. Skipping its centre
+      // by one pixel can make opposite sides look like an open stroke.
+      const stride = spacing < 32 ? 1 : 2
+      for (let x = Math.ceil(center - spacing * 0.32); x < center + spacing * 0.32; x += stride) {
         const predicted = left + (x - first - spacing) * slope
         const topY = Math.min(edge(x), predicted + tall * 0.025)
-        for (let y = Math.ceil(topY + tall * 0.083); y < topY + tall * 0.205; y += 2) {
+        for (let y = Math.ceil(topY + tall * 0.083); y < topY + tall * 0.205; y += stride) {
           if (Math.abs(x - center) < spacing * 0.235 && y < topY + tall * 0.183) {
             const value = inkTexture(x, y, spacing)
             if (value !== null) texture.push(value)
           }
-          for (let rad = spacing * 0.085; rad <= spacing * 0.175; rad += 1) {
+          for (let rad = spacing * 0.11; rad <= spacing * 0.175; rad += 1) {
             trials++
             const value = ringContrast(x, y, rad)
             if (value === null) continue
@@ -237,13 +247,15 @@ export function readColumns(
       texture.sort((a, b) => a - b)
       const ink = texture[Math.floor(texture.length * 0.84)] ?? 0
       const coverage = usable / Math.max(1, trials)
-      candidates.push(score + (coverage < 0.38 ? 0 : 5 * ink * coverage))
+      candidates.push(score + (coverage < 0.38 ? 0 : 2 * ink * coverage))
     }
     const ranked = candidates
       .map((score, n) => ({ candidate: n + 1, score }))
       .sort((a, b) => b.score - a.score)
-    if (!match || ranked[0].score > match.score)
+    if (!match || ranked[0].score > match.score) {
       match = { ...ranked[0], scores: candidates, quality: median(sharpness) }
+      bounds = paper
+    }
   }
   // On other paper colours the close-up reader can locate printed ordinals
   // directly. A focused display zone only accepts papers located in that zone.
@@ -253,9 +265,9 @@ export function readColumns(
       const candidate = close.numbers[0],
         scores = Array(count).fill(0)
       scores[candidate - 1] = 25
-      return { present: true, match: { candidate, score: 25, quality: 8, scores } }
+      return { present: true, bounds: close.bounds, match: { candidate, score: 25, quality: 8, scores } }
     }
-    if (close.kind !== 'waiting') return { present: true }
+    if (close.kind !== 'waiting') return { present: true, bounds: close.bounds }
   }
-  return { present, match }
+  return { present, match, bounds }
 }

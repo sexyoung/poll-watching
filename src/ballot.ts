@@ -2,7 +2,10 @@
 // Fit that row before interpreting ink in candidate coordinates.
 import { components } from './vision.ts'
 
+import type { Rect } from './geometry'
+
 export interface BallotResult {
+  bounds?: Rect
   kind: 'waiting' | 'review' | 'single' | 'multiple'
   numbers: number[]
   text: string
@@ -122,9 +125,20 @@ export function readBallot(data: Pixels,w: number,h: number,count: number): Ball
       for (const n of [Math.round(center),Math.round(center)+1]) if (n>=1 && n<=count) numbers.add(n)
     }
   }
+  // Close-ups may crop the paper itself. Extrapolate from the printed row,
+  // including the seal margin, and clip the outline to the visible image.
+  const first = row[0], last = row[count - 1]
+  const dx = (last.x - first.x) / (count - 1), dy = (last.y - first.y) / (count - 1)
+  const corners = [-3.1, count - 0.5].flatMap(col => [-1.22, 3.43].map(depth => ({
+    x: first.x + col * dx - depth * dy,
+    y: first.y + col * dy + depth * dx,
+  })))
+  const xs = corners.map(p => p.x), ys = corners.map(p => p.y)
+  const x = Math.max(0, Math.min(...xs)), y = Math.max(0, Math.min(...ys))
+  const bounds = { x, y, w: Math.min(w, Math.max(...xs)) - x, h: Math.min(h, Math.max(...ys)) - y }
   const ids=[...numbers].sort((a,b)=>a-b)
-  if (boundary) return {kind:'review',numbers:ids,text:ids.join('、')+' 號附近有壓線印記，請覆核'}
-  if (ids.length>1) return {kind:'multiple',numbers:ids,text:ids.join('、')+' 號有印記，疑似無效，請確認反印'}
-  if (ids.length===1 && !uncertain) return {kind:'single',numbers:ids,text:ids[0]+' 號候選人・疑似有效'}
-  return {kind:'review',numbers:ids,text:'圈印不清或未見圈印，請覆核'}
+  if (boundary) return {kind:'review',bounds,numbers:ids,text:ids.join('、')+' 號附近有壓線印記，請覆核'}
+  if (ids.length>1) return {kind:'multiple',bounds,numbers:ids,text:ids.join('、')+' 號有印記，疑似無效，請確認反印'}
+  if (ids.length===1 && !uncertain) return {kind:'single',bounds,numbers:ids,text:ids[0]+' 號候選人・疑似有效'}
+  return {kind:'review',bounds,numbers:ids,text:'圈印不清或未見圈印，請覆核'}
 }

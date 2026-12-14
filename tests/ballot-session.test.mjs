@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readColumns } from '../src/ballot-columns.ts'
 import { BallotSession } from '../src/ballot-session.ts'
 
-function sample(number) {
+function sample(number, coverPortraits = false) {
   const w = 500,
     h = 330,
     frame = new Uint8Array(4 * w * h).fill(70)
@@ -14,7 +14,7 @@ function sample(number) {
   box(40, 30, 420, 215, 237, 223, 130)
   box(52, 105, 65, 65, 202, 74, 41)
   box(57, 110, 55, 55, 237, 223, 130)
-  for (let n = 1; n <= 6; n++) {
+  for (let n = 1; !coverPortraits && n <= 6; n++) {
     const center = 180 + (n - 1) * 50
     box(center - 19, 35, 1, 200, 146, 132, 77)
     box(center + 18, 35, 1, 200, 146, 132, 77)
@@ -35,6 +35,7 @@ test('reads the stamp independently in every column and abstains on a blank', ()
   for (let n = 0; n <= 6; n++) {
     const result = sample(n),
       session = new BallotSession(6)
+    assert.deepEqual(result.bounds, { x: 38, y: 28, w: 424, h: 220 })
     for (let f = 0; f < 5; f++) session.observe(f / 20, result)
     assert.equal(session.finish()?.candidate, n || null)
   }
@@ -52,4 +53,14 @@ test('a brief dropout preserves a ballot, consecutive identical votes count sepa
   assert.equal(session.finish()?.candidate, 3)
   assert.deepEqual(session.counts, [0, 0, 2, 0, 0, 0])
   assert.equal(session.finish(), null)
+})
+
+test('a visible sheet keeps its outline without a readable portrait row', () => {
+  const result = sample(0, true)
+  assert.equal(result.present, true)
+  assert.deepEqual(result.bounds, sample(3).bounds)
+  assert.equal(result.match, undefined)
+  const empty = readColumns(new Uint8Array(500 * 330 * 4), 500, 330, 6)
+  assert.equal(empty.bounds, undefined)
+  assert.equal(empty.present, false)
 })

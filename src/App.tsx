@@ -5,7 +5,7 @@ import { Hud } from './components/Hud'
 import { SheetPanel } from './components/SheetPanel'
 import { HelpPanel } from './components/HelpPanel'
 import { RolePanel } from './components/RolePanel'
-import { BallotHud } from './components/BallotHud'
+import { BallotHud, type BallotOverlay } from './components/BallotHud'
 import { CameraIcon } from './components/Icons'
 import { useSheetSettings } from './hooks/useSheetSettings'
 import { ROLE_NAMES, useRole, type Role } from './hooks/useRole'
@@ -48,8 +48,9 @@ export function App() {
   // 辨識與畫面繪製在 React 之外持續進行，從這兩個 ref 讀最新狀態
   const state = useRef({ source, mode, roi, corners, columns: settings.columns })
   state.current = { source, mode, roi, corners, columns: settings.columns }
+  const ballot = useRef<BallotOverlay | null>(null)
   const scene = useRef<Scene>(null!)
-  scene.current = { mode: counting ? mode : 'ballot', roi, corners, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
+  scene.current = { ballot, mode: counting ? mode : 'ballot', roi, corners, free: freeView?.frame ?? null, sheet: sheetView?.sheet ?? null }
 
   /** 目前要顯示／辨識的影像 */
   const frame = useCallback((): Frame | null => {
@@ -275,7 +276,7 @@ export function App() {
         onReset={reset} onHelp={() => { setRoleOpen(false); setHelpOpen(v => !v) }} />
 
       <Hud view={counting && mode === 'free' && source ? freeView : null} />
-      {role && <BallotHud frame={frame} role={role} hidden={!source || counting} />}
+      {role && <BallotHud overlay={ballot} frame={frame} role={role} hidden={!source || counting} />}
 
       <SheetPanel ref={panel} hidden={!sheetVisible} folded={folded} onFold={() => setFolded(f => !f)}
         columns={settings.columns} onColumns={setColumns} sheetNoOf={sheetNoOf} onStepSheetNo={stepSheetNo}

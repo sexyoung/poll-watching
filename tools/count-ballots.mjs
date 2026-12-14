@@ -29,7 +29,7 @@ const meta = JSON.parse(
 ).streams[0]
 let { width: w, height: h } = meta
 if (Math.abs(meta.side_data_list?.[0]?.rotation ?? 0) % 180 === 90) [w, h] = [h, w]
-const scale = Math.min(1, 1280 / Math.max(w, h))
+const scale = Math.min(1, 1920 / Math.max(w, h))
 w = Math.round(w * scale)
 h = Math.round(h * scale)
 const fps = 20

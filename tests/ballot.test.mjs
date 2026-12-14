@@ -22,7 +22,11 @@ function ballot(marks, layout = true) {
 
 test('ballot layout and circle positions govern the provisional result', () => {
   assert.equal(ballot([], false).kind,'waiting')
+  assert.equal(ballot([], false).bounds, undefined)
   assert.equal(ballot([]).kind,'review')
+  const box = ballot([160]).bounds
+  assert.ok(box.x === 0 && box.y < 85 && box.w >= 360 && box.y + box.h === 360)
+  assert.deepEqual(ballot([240]).bounds, box)
   assert.equal(ballot([160]).kind,'single')
   assert.deepEqual(ballot([160]).numbers,[2])
   assert.equal(ballot([160,240]).kind,'multiple')

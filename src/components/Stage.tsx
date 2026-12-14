@@ -6,9 +6,10 @@ import { thumbOf, type Frame } from '../capture'
 import { THUMB_WIDTH, estimateMotion, locateGlyph, OverlayAnchors } from '../track'
 import type { FreeFrame } from '../recognizer'
 import type { Point, SheetReading } from '../sheet'
+import type { BallotOverlay } from './BallotHud'
 
 export interface Scene {
-  /** ballot：亮票端，目前只顯示相機畫面，不能框選 */
+  ballot: RefObject<BallotOverlay | null>
   mode: 'free' | 'sheet' | 'ballot'
   roi: Rect | null
   corners: Point[]
@@ -49,14 +50,17 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
     const render = () => {
       raf = requestAnimationFrame(render)
       const f = latest.current.frame()
-      if (!f) return
+      if (!f) {
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+        return
+      }
       const { w, h } = f
       const el = canvas.current!
       if (el.width !== w || el.height !== h) { el.width = w; el.height = h }
       ctx.clearRect(0, 0, w, h)
       const px = 1 / Math.max(0.01, fit(w, h).scale) // 一個螢幕像素等於多少影像像素
       const s = scene.current
-      if (s.mode === 'ballot') return
+      if (s.mode === 'ballot') return drawBallot(ctx, px, s.ballot.current)
       if (s.mode === 'sheet') drawSheet(ctx, px, drag.current?.corners ?? s.corners, drag.current?.index ?? null, s.sheet)
       else drawFree(ctx, px, f, draft.current?.rect ?? s.roi, draft.current ? null : s.free, anchors)
     }
@@ -152,6 +156,45 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={() => { draft.current = null; drag.current = null; tapStart.current = previousTap.current = null }} />
   )
+}
+
+function drawBallot(ctx: CanvasRenderingContext2D, px: number, overlay: BallotOverlay | null) {
+  // Never leave a frozen result on the next presentation if the camera stalls.
+  if (!overlay || performance.now() - overlay.captured > 200) return
+  const { bounds, candidate, width, height } = overlay
+  const sx = ctx.canvas.width / width, sy = ctx.canvas.height / height
+  if (Math.abs(sx / sy - 1) > 0.01) return
+  ctx.save()
+  ctx.lineJoin = 'round'
+  const left = bounds.x * sx, top = bounds.y * sy
+  const w = bounds.w * sx, h = bounds.h * sy
+  ctx.beginPath()
+  ctx.rect(left, top, w, h)
+  ctx.strokeStyle = 'rgba(0,20,18,.72)'
+  ctx.lineWidth = (candidate ? 4 : 3) * px
+  ctx.stroke()
+  ctx.strokeStyle = candidate ? '#47ffac' : 'rgba(255,255,255,.9)'
+  ctx.lineWidth = (candidate ? 2.5 : 1.5) * px
+  ctx.stroke()
+  if (candidate) {
+    const x = left + w / 2
+    const bottom = Math.min(top + h, ctx.canvas.height - 29 * px)
+    ctx.translate(Math.max(12 * px, Math.min(ctx.canvas.width - 12 * px, x)), bottom + 15 * px)
+    ctx.scale(px, px)
+    ctx.fillStyle = '#47ffac'
+    ctx.strokeStyle = '#09271f'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.roundRect(-11, -12, 22, 24, 5)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#09271f'
+    ctx.font = 'bold 18px system-ui'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(String(candidate), 0, 0)
+  }
+  ctx.restore()
 }
 
 function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null, anchors: OverlayAnchors) {

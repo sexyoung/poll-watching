@@ -1,14 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type RefObject } from 'react'
 import { BallotSession } from '../ballot-session'
 import type { ColumnReading } from '../ballot-columns'
 import type { Frame } from '../capture'
 import type { Role } from '../hooks/useRole'
 
+export interface BallotOverlay {
+  bounds: NonNullable<ColumnReading['bounds']>
+  candidate: number | null
+  width: number
+  height: number
+  captured: number
+}
+
 export function BallotHud({
+  overlay,
   role,
   hidden,
   frame,
 }: {
+  overlay: RefObject<BallotOverlay | null>
   role: Role
   hidden: boolean
   frame: () => Frame | null
@@ -27,6 +37,7 @@ export function BallotHud({
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     let timer: ReturnType<typeof setTimeout>
     let active = true
+    let captured = 0
     let lastVideoTime = -1
     let cancelFrame: (() => void) | undefined
     const schedule = () => {
@@ -41,6 +52,7 @@ export function BallotHud({
     const sample = (mediaTime?: number) => {
       const video = frame()
       if (!video || !ctx) {
+        overlay.current = null
         setMessage(waiting)
         timer = setTimeout(schedule, 180)
         return
@@ -53,13 +65,14 @@ export function BallotHud({
         }
         lastVideoTime = time
       }
-      const scale = Math.min(1, 1280 / Math.max(video.w, video.h))
+      const scale = Math.min(1, 1920 / Math.max(video.w, video.h))
       const w = Math.round(video.w * scale),
         h = Math.round(video.h * scale)
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w
         canvas.height = h
       }
+      captured = performance.now()
       ctx.drawImage(video.img, 0, 0, w, h)
       const image = ctx.getImageData(0, 0, w, h)
       worker.postMessage({ image, count, zone }, [image.data.buffer])
@@ -68,20 +81,28 @@ export function BallotHud({
       if (!active) return
       const event = session.observe(lastVideoTime, data)
       if (event) refresh((n) => n + 1)
-      const number = session.candidate()
+      // A previous consensus alone cannot locate a mark on a blurred frame.
+      const number = data.present && data.bounds ? session.candidate() : null
+      overlay.current = data.bounds
+        ? { bounds: data.bounds, candidate: number, width: canvas.width, height: canvas.height, captured }
+        : null
       setMessage(data.present ? (number ? '目前亮票 · ' + number + ' 號' : '正在確認圈印') : waiting)
       schedule()
     }
-    worker.onerror = () => setMessage('辨識中斷，請重新開啟相機')
+    worker.onerror = () => {
+      overlay.current = null
+      setMessage('辨識中斷，請重新開啟相機')
+    }
     schedule()
     return () => {
       active = false
+      overlay.current = null
       cancelFrame?.()
       clearTimeout(timer)
       worker.terminate()
       if (session.finish()) refresh((n) => n + 1)
     }
-  }, [hidden, count, frame, role, zone, session])
+  }, [hidden, count, frame, role, zone, session, overlay])
   return (
     <section className="hud ballot-hud" hidden={hidden}>
       <label>
