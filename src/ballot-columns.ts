@@ -2,10 +2,11 @@
 // relative to the upper paper edge so a tilted or bowed sheet can still be read.
 import { components } from './vision.ts'
 import type { Rect } from './geometry'
-import { MAX_CANDIDATES, readBallot, type PrintedPaper } from './ballot.ts'
+import { MAX_CANDIDATES, readBallot, type Anchor, type PrintedPaper } from './ballot.ts'
 
 type Pixels = Uint8Array | Uint8ClampedArray
 export interface Match {
+  blurred?: boolean
   candidate: number
   score: number
   quality: number
@@ -14,6 +15,8 @@ export interface Match {
 // Close-up yellow ballots without a visible seal also need the printed row reader.
 export type PaperMode = 'yellow' | PrintedPaper
 export interface ColumnReading {
+  row?: Anchor[]
+  confirmation?: { candidate: number; sharp: boolean; hits: number; direct: boolean }
   paper?: PaperMode
   bounds?: Rect
   present: boolean
@@ -289,7 +292,7 @@ function readPrintedRow(pixels: Pixels, width: number, height: number, count: nu
     const score = Math.max(...scores)
     if (score > 8 && scores.filter(value => value > 8).length === 1) {
       const candidate = scores.indexOf(score) + 1
-      return { present: true, paper: close.paper, bounds: close.bounds, match: { candidate, score, quality: 8, scores } }
+      return { present: true, row: close.row, paper: close.paper, bounds: close.bounds, match: { candidate, score, quality: close.blurred ? 6 : 8, scores, blurred: close.blurred } }
     }
   }
   if (close.kind === 'single') {
@@ -297,5 +300,5 @@ function readPrintedRow(pixels: Pixels, width: number, height: number, count: nu
     scores[candidate - 1] = 25
     return { present: true, paper: close.paper, bounds: close.bounds, match: { candidate, score: 25, quality: 8, scores } }
   }
-  return { present: close.kind !== 'waiting', paper: close.paper, bounds: close.bounds }
+  return { present: close.kind !== 'waiting', row: close.row, paper: close.paper, bounds: close.bounds }
 }

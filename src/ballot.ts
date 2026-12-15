@@ -11,13 +11,15 @@ export interface BallotResult {
   paper?: PrintedPaper
   // Single-frame evidence only. BallotSession requires agreement across frames.
   faint?: number[]
+  blurred?: boolean
+  row?: Anchor[]
   bounds?: Rect
   kind: 'waiting' | 'review' | 'single' | 'multiple'
   numbers: number[]
   text: string
 }
 export const waiting: BallotResult = { kind: 'waiting', numbers: [], text: '請拍清楚整排號次及圈印' }
-interface Anchor { x: number; y: number; height: number; width: number }
+export interface Anchor { x: number; y: number; height: number; width: number }
 type Pixels = Uint8ClampedArray | Uint8Array
 
 // Link horizontal runs instead of flood-filling each pixel of the dark background.
@@ -218,9 +220,61 @@ function printedPaper(data: Pixels, w: number, h: number, row: Anchor[], count: 
   return Math.abs(red) < 25 && Math.abs(blue) < 25 ? 'white' : 'other'
 }
 
+// On small white ballots motion blur can merge the diagonal and the rim.
+// Compare two inner samples per direction with the surrounding paper.
+// Keep these weaker observations separate from the sharp ring detector.
+export function blurredStampScores(data: Pixels, w: number, h: number, row: Anchor[], pitch: number) {
+  const radius = Math.round(pitch * .13)
+  const margin = 2 * radius
+  const offsets: number[] = []
+  for (const r of [radius * 1.7, radius * .8, radius * .45]) {
+    for (let k = 0; k < 8; k++) {
+      const angle = k * Math.PI / 4
+      offsets.push(4 * (Math.round(Math.cos(angle) * r) + w * Math.round(Math.sin(angle) * r)))
+    }
+  }
+  const reach = Math.round(.27 * pitch)
+  return row.map(({ x, y }, n) => {
+    const i = Math.min(n, row.length - 2)
+    const dx = row[i+1].x - row[i].x, dy = row[i+1].y - row[i].y
+    let best = 0
+    for (let depth = .52; depth <= .96; depth += 1 / pitch) {
+      const cy = Math.round(y - depth * dx), cx = Math.round(x + depth * dy)
+      if (cy < margin || cy >= h - margin) continue
+      search: for (let u = Math.max(margin, cx - reach); u <= Math.min(w - margin - 1, cx + reach); u++) {
+        const p = (cy * w + u) * 4
+        let red = 0, contrast = 0, support = 0, colour = 0
+        let varied = false, low = 255, high = 0, paperMin = 255, paperMax = 0
+        for (let k = 0; k < 8; k++) {
+          const a = p + offsets[k], b = p + offsets[k+8], c = p + offsets[k+16]
+          const paper = data[a+1], rim = data[b+1], inner = data[c+1]
+          paperMin = Math.min(paperMin, paper)
+          paperMax = Math.max(paperMax, paper)
+          if (paper < 150 || paperMax - paperMin > 22 ||
+              Math.abs(data[a] - paper) > 28 || Math.abs(data[a+2] - paper) > 32) continue search
+          const diff = paper - (rim + inner) / 2
+          if (diff >= 2) support++
+          else if (k - support >= 2) continue search
+          contrast += Math.min(24, Math.max(-8, diff))
+          red += Math.min(14, (data[b]-rim + data[c]-inner) / 2 - (data[a]-paper))
+          colour += Math.abs(data[b]-rim) + Math.abs(data[c]-inner)
+          if (high > low && inner !== low && inner !== high) varied = true
+          low = Math.min(low, inner)
+          high = Math.max(high, inner)
+        }
+        // Reject flat fills, grey rules and abrupt edges. A red tint helps,
+        // but compression can leave much more luminance than chroma detail.
+        if (!varied || colour < 10 || high - low < 2 || high - low > 35 || contrast < 28) continue
+        best = Math.max(best, contrast / 8 + Math.min(2, Math.max(0, red / 16)))
+      }
+    }
+    return Math.min(20, best * 2.25)
+  })
+}
+
 // A pale stamp may be nearly grey after compression. Look for ink around
 // a small circle relative to paper just outside it, away from printed rules.
-function faintScores(data: Pixels, w: number, h: number, row: Anchor[]) {
+export function faintScores(data: Pixels, w: number, h: number, row: Anchor[]) {
   const scores: number[] = []
   const pitch = (row[row.length - 1].x - row[0].x) / (row.length - 1)
   if (pitch < 20 || pitch > 64) return
@@ -363,5 +417,13 @@ export function readBallot(data: Pixels,w: number,h: number,count: number, zone 
   if (ids.length && faint?.some((score, i) => i + 1 !== ids[0] && score > 8))
     return {kind:'review',paper,bounds,numbers:ids,text:'其他欄位疑似有淡印，請覆核'}
   if (ids.length===1 && !uncertain) return {kind:'single',paper,bounds,numbers:ids,text:ids[0]+' 號候選人・疑似有效'}
-  return {kind:'review',paper,bounds,faint,numbers:ids,text:'圈印不清或未見圈印，請覆核'}
+  const track = !ids.length && faint && dx <= 40 ? row : undefined
+  if (!ids.length && faint && Math.max(...faint) <= 8) {
+    const pitch = (last.x - first.x) / (row.length - 1)
+    if (pitch <= 40) {
+      const scores = blurredStampScores(data, w, h, row, pitch)
+      return {kind:'review',paper,bounds,row:track,faint:scores,blurred:true,numbers:ids,text:'圈印模糊，請覆核'}
+    }
+  }
+  return {kind:'review',paper,bounds,row:track,faint,numbers:ids,text:'圈印不清或未見圈印，請覆核'}
 }

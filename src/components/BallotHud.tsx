@@ -83,7 +83,7 @@ export function BallotHud({
       captured = performance.now()
       ctx.drawImage(video.img, 0, 0, w, h)
       const image = ctx.getImageData(0, 0, w, h)
-      worker.postMessage({ image, count, zone, paper: session.paper }, [image.data.buffer])
+      worker.postMessage({ image, count, zone, paper: session.paper, time: lastVideoTime }, [image.data.buffer])
     }
     worker.onmessage = ({ data }: MessageEvent<ColumnReading>) => {
       if (!active) return
