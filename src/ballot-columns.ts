@@ -2,7 +2,7 @@
 // relative to the upper paper edge so a tilted or bowed sheet can still be read.
 import { components } from './vision.ts'
 import type { Rect } from './geometry'
-import { readBallot } from './ballot.ts'
+import { MAX_CANDIDATES, readBallot, type PrintedPaper } from './ballot.ts'
 
 type Pixels = Uint8Array | Uint8ClampedArray
 export interface Match {
@@ -11,7 +11,10 @@ export interface Match {
   quality: number
   scores: number[]
 }
+// Close-up yellow ballots without a visible seal also need the printed row reader.
+export type PaperMode = 'yellow' | PrintedPaper
 export interface ColumnReading {
+  paper?: PaperMode
   bounds?: Rect
   present: boolean
   match?: Match
@@ -24,7 +27,11 @@ export function readColumns(
   height: number,
   count: number,
   zoneBottom = 1,
+  locked?: PaperMode,
 ): ColumnReading {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES) return { present: false }
+  if (count === 1 || (locked && locked !== 'yellow'))
+    return readPrintedRow(pixels, width, height, count, zoneBottom, !locked)
   const step = Math.max(2, Math.round(Math.max(width, height) / 640))
   const w = Math.ceil(width / step),
     h = Math.ceil(height / step)
@@ -47,7 +54,8 @@ export function readColumns(
     if (((y0 + y1) * step) / 2 > height * zoneBottom) continue
     const bw = x1 - x0 + 1,
       bh = y1 - y0 + 1
-    if (area < 140 || bw < 35 || bh < 16 || bw / bh < 1.05 || bw / bh > 4.5 || area < bw * bh * 0.39) continue
+    const maxAspect = Math.max(4.5, (count + 5) / 3.5)
+    if (area < 140 || bw < 35 || bh < 16 || bw / bh < 1.05 || bw / bh > maxAspect || area < bw * bh * 0.39) continue
     const top: number[] = [],
       spans: number[] = []
     for (let x = x0; x <= x1; x++) {
@@ -141,7 +149,7 @@ export function readColumns(
         }
         const i = 4 * (iy * width + ix),
           g = pixels[i + 1]
-        if (g < 135 || g - pixels[i + 2] < 32 || pixels[i] - g > 42) {
+        if (g < 110 || g - pixels[i + 2] < 32 || pixels[i] - g > (g < 135 ? 30 : 42)) {
           paper = false
           break
         }
@@ -156,15 +164,21 @@ export function readColumns(
       contrasts.sort((a, b) => a - b)
       const redGain = (innerRed - outerRed) / 8
       const ring = (contrasts[1] + contrasts[2] + contrasts[3]) / 3
-      return ring + Math.min(12, Math.max(0, redGain)) * 2
+      // Normalize dark ink against the local paper brightness. Cap amplification
+      // in shadow and leave the independent colour cue unchanged.
+      const gain = Math.min(1.5, Math.max(1, 190 / ((high + low) / 2)))
+      return ring * gain + Math.min(12, Math.max(0, redGain)) * 2
     }
     // The repeated portrait band anchors the column centres. Search pitch and
     // offset, rewarding dark portraits flanked by lighter blank paper.
     let best = 0,
       spacing = 0,
       first = 0
+    // A hand may hide the last portrait. Allow its centre past the visible
+    // edge only if at least four other portraits support the alignment.
+    const maxOffset = count >= 5 ? 0.9 : -0.18
     for (let p = pitch * 0.79; p <= pitch * 1.23; p += 0.75) {
-      for (let last = end - p * 1.65; last <= end - p * 0.18; last += 1.5) {
+      for (let last = end - p * 1.65; last <= end + p * maxOffset; last += 1.5) {
         const start = last - (count - 1) * p
         if (
           start - p * 0.46 < 0 ||
@@ -177,8 +191,9 @@ export function readColumns(
         let sum = 0,
           hits = 0
         for (let n = 0; n < count; n++) {
-          const x = start + n * p,
-            y = edge(x)
+          const x = start + n * p
+          if (x > end) break
+          const y = edge(x)
           let contrast = 0
           for (const depth of [0.345, 0.39, 0.435])
             for (const offset of [-0.07, 0.07]) {
@@ -208,6 +223,10 @@ export function readColumns(
       let usable = 0,
         trials = 0
       const center = first + n * spacing
+      if (center > end) {
+        candidates.push(0)
+        continue
+      }
       // Measure focus on the printed photos independently of the stamp.
       let detail = 0,
         sampleCount = 0
@@ -257,17 +276,26 @@ export function readColumns(
       bounds = paper
     }
   }
-  // On other paper colours the close-up reader can locate printed ordinals
-  // directly. A focused display zone only accepts papers located in that zone.
-  if (!present && zoneBottom === 1) {
-    const close = readBallot(pixels, width, height, count)
-    if (close.kind === 'single') {
-      const candidate = close.numbers[0],
-        scores = Array(count).fill(0)
-      scores[candidate - 1] = 25
-      return { present: true, bounds: close.bounds, match: { candidate, score: 25, quality: 8, scores } }
+  if (!present && !locked) return readPrintedRow(pixels, width, height, count, zoneBottom, true)
+  return { present, match, bounds, paper: !locked && match ? 'yellow' : undefined }
+}
+
+// This path uses the printed layout regardless of the paper colour. For multiple
+// candidates the complete printed row can replace a cropped seal.
+function readPrintedRow(pixels: Pixels, width: number, height: number, count: number, zone: number, detectPaper: boolean): ColumnReading {
+  const close = readBallot(pixels, width, height, count, zone, detectPaper)
+  if (close.faint) {
+    const scores = close.faint
+    const score = Math.max(...scores)
+    if (score > 8 && scores.filter(value => value > 8).length === 1) {
+      const candidate = scores.indexOf(score) + 1
+      return { present: true, paper: close.paper, bounds: close.bounds, match: { candidate, score, quality: 8, scores } }
     }
-    if (close.kind !== 'waiting') return { present: true, bounds: close.bounds }
   }
-  return { present, match, bounds }
+  if (close.kind === 'single') {
+    const candidate = close.numbers[0], scores = Array(count).fill(0)
+    scores[candidate - 1] = 25
+    return { present: true, paper: close.paper, bounds: close.bounds, match: { candidate, score: 25, quality: 8, scores } }
+  }
+  return { present: close.kind !== 'waiting', paper: close.paper, bounds: close.bounds }
 }

@@ -1,10 +1,16 @@
-// County/city mayor ballots have a row of ordinals followed by portraits.
+// Single-row ballots have a row of ordinals followed by portraits.
 // Fit that row before interpreting ink in candidate coordinates.
 import { components } from './vision.ts'
-
 import type { Rect } from './geometry'
 
+export const MAX_CANDIDATES = 40
+
+export type PrintedPaper = 'printed-yellow' | 'white' | 'pink' | 'other'
+
 export interface BallotResult {
+  paper?: PrintedPaper
+  // Single-frame evidence only. BallotSession requires agreement across frames.
+  faint?: number[]
   bounds?: Rect
   kind: 'waiting' | 'review' | 'single' | 'multiple'
   numbers: number[]
@@ -14,19 +20,81 @@ export const waiting: BallotResult = { kind: 'waiting', numbers: [], text: '請�
 interface Anchor { x: number; y: number; height: number; width: number }
 type Pixels = Uint8ClampedArray | Uint8Array
 
-function findRow(data: Pixels, w: number, h: number, count: number) {
+// Link horizontal runs instead of flood-filling each pixel of the dark background.
+// Adjacent runs touching diagonally are part of the same 8-connected component.
+function printedComponents(ink: Uint8Array, w: number, h: number) {
+  interface Region { id: number; x0: number; x1: number; y0: number; y1: number; pixels: number; parent?: Region }
+  interface Run { left: number; right: number; region: Region }
+  function root(r: Region) {
+    while (r.parent) r = r.parent
+    return r
+  }
+  const regions: Region[] = []
+  let previous: Run[] = []
+  for (let y = 0; y < h; y++) {
+    const current: Run[] = []
+    const offset = y * w
+    let pos = 0
+    for (let x = 0; x < w;) {
+      if (!ink[offset + x]) { x++; continue }
+      const left = x
+      while (x < w && ink[offset + x]) x++
+      const right = x - 1
+      while (pos < previous.length && previous[pos].right < left - 1) pos++
+      let region: Region | undefined
+      for (let k = pos; k < previous.length && previous[k].left <= x; k++) {
+        const other = root(previous[k].region)
+        if (!region) region = other
+        else if (region !== other) {
+          const first: Region = region.id < other.id ? region : other
+          const merged: Region = first === region ? other : region
+          merged.parent = first
+          first.x0 = Math.min(first.x0, merged.x0)
+          first.x1 = Math.max(first.x1, merged.x1)
+          first.pixels += merged.pixels
+          region = first
+        }
+      }
+      if (!region) {
+        region = { id: regions.length, x0: left, x1: right, y0: y, y1: y, pixels: 0 }
+        regions.push(region)
+      }
+      region.x0 = Math.min(left, region.x0)
+      region.x1 = Math.max(right, region.x1)
+      region.y1 = y
+      region.pixels += x - left
+      current.push({left, right, region})
+    }
+    previous = current
+  }
+  return regions.filter(r => !r.parent)
+}
+
+function findRow(data: Pixels, w: number, h: number, count: number, zone: number) {
   const ink = new Uint8Array(w*h)
-  for (let i=0; i<ink.length; i++) ink[i] = +(Math.max(data[i*4], data[i*4+1]) < 170)
+  for (let i=0; i<ink.length; i++) ink[i] = +(Math.max(data[i*4], data[i*4+1]) < 185)
   const anchors: Anchor[] = []
-  for (const c of components(ink,w,h)) {
+  for (const c of printedComponents(ink,w,h)) {
     const height=c.y1-c.y0+1, width=c.x1-c.x0+1
-    if (height<8 || height>Math.min(w,h)/10 || width<2 || width>height || c.pixels<height*1.3) continue
+    if (height<6 || height>Math.min(w,h)/10 || width<2 || width>height || c.pixels<height*1.3) continue
     const x=(c.x0+c.x1)/2, y=(c.y0+c.y1)/2
     // Printed ordinals have paper immediately on both sides.
-    if ([x-height,x+height].some(side => side<0 || side>=w || ink[Math.round(y)*w+Math.round(side)])) continue
+    if ([x-height*1.2,x+height*1.2].some(side => side<0 || side>=w || ink[Math.round(y)*w+Math.round(side)])) continue
     anchors.push({x,y,height,width})
   }
-  const sorted=anchors.sort((a,b)=>a.x-b.x)
+  // The two digits of a printed ordinal may be disconnected. Merge near
+  // neighbours on the same baseline before measuring the column pitch.
+  const sorted: Anchor[] = []
+  for (const a of anchors.sort((a,b)=>a.x-b.x)) {
+    const prev = sorted.at(-1)
+    if (count >= 10 && prev && a.x - prev.x < prev.height &&
+        Math.abs(a.y - prev.y) < prev.height * .3 && Math.abs(a.height - prev.height) < prev.height * .3) {
+      const left = prev.x - prev.width / 2, right = a.x + a.width / 2
+      prev.x = (left + right) / 2
+      prev.y = (prev.y + a.y) / 2
+      prev.width = right - left
+    } else sorted.push(a)
+  }
   let best: Anchor[] = [], bestScore=0
   for (let i=0;i<sorted.length;i++) {
     const a=sorted[i]
@@ -49,6 +117,10 @@ function findRow(data: Pixels, w: number, h: number, count: number) {
         row.push(nearest)
       }
       if (row.length!==count) continue
+      const end = row[count-1]
+      if ((a.y + end.y) / 2 + pitch > h * zone) continue
+      const step = (end.x - a.x) / (count - 1)
+      if (step < pitch * .75 || step > pitch * 1.25) continue
       let score=0
       for (const c of row) {
         let portrait=0, paper=0
@@ -61,21 +133,162 @@ function findRow(data: Pixels, w: number, h: number, count: number) {
         if (portrait<7 || paper<54) { score=0; break }
         score+=Math.min(portrait,35)+paper
       }
-      if (score>bestScore) { best=row; bestScore=score }
+      if (score <= bestScore) continue
+      // Reject partial rows or a pitch that skipped intermediate portraits.
+      const extra = sorted.some(c => {
+        if (c.height < a.height*.65 || c.height > a.height*1.5) return false
+        const col = (c.x - a.x) / step
+        if (col < -1.25 || col > count+.25 || row.includes(c)) return false
+        if (Math.abs(c.y - a.y - col*(end.y-a.y)/(count-1)) > step*.24) return false
+        return Math.abs(col + 1) < .24 || Math.abs(col-count) < .24 ||
+          (col > 0 && col < count-1 && row.every(r => Math.abs(c.x-r.x)>step*.36))
+      })
+      if (!extra) { best=row; bestScore=score }
     }
   }
   return best
 }
 
-export function readBallot(data: Pixels,w: number,h: number,count: number): BallotResult {
-  const row=findRow(data,w,h,count)
+// With one candidate there is no repeated pitch. Require the square seal,
+// a narrow printed ordinal to its right and a darker portrait below it.
+// Only these landmarks establish geometry. The stamp is checked separately.
+function singleRow(data: Pixels, w: number, h: number, zone: number) {
+  const step = Math.max(2, Math.round(Math.max(w, h) / 640))
+  const sw = Math.ceil(w / step), sh = Math.ceil(h / step)
+  const mask = new Uint8Array(sw * sh)
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    const i = 4 * step * (y*w+x), r = data[i]
+    if (r > 115 && r-data[i+1] > 85 && r-data[i+2] > 56) mask[y*sw+x] = 1
+  }
+  for (const seal of components(mask, sw, sh)) {
+    const width = seal.x1-seal.x0+1, height = seal.y1-seal.y0+1
+    const density = seal.pixels/(width*height)
+    if (height < 12 || width/height < .7 || width/height > 1.35 || density < .15 || density > .7) continue
+    const side = step * height, pitch = side / 2
+    const cx = step*(seal.x0+seal.x1)/2, cy = step*(seal.y0+seal.y1)/2
+    if (cy > zone*h) continue
+    const left = Math.round(cx + .72*side), top = Math.round(cy - .62*side)
+    if (top < 0 || left + .6*side >= w || top + 1.3*side >= h) continue
+    const print = new Uint8Array(side*side)
+    for (let y = 0; y < side; y++) for (let x = 0; x < side && left+x < w; x++) {
+      const i = 4*((top+y)*w+left+x)
+      print[y*side+x] = +(Math.max(data[i],data[i+1]) < 185)
+    }
+    for (const digit of components(print, side, side)) {
+      const dh = digit.y1-digit.y0+1, dw = digit.x1-digit.x0+1
+      if (dh < pitch*.17 || dh > pitch*.4 || dw > dh*.72 || digit.pixels < dh*1.15) continue
+      const x = left+(digit.x0+digit.x1)/2, y = top+(digit.y0+digit.y1)/2
+      if (x-cx > side*1.34 || y > cy-.06*side) continue
+      const slope = (y + pitch*.76 - cy)/(x-cx)
+      if (Math.abs(slope) > .32) continue
+      let portrait = 0
+      for (let a = -.2; a <= .2; a += .05) for (let b = .35; b < .9; b += .05) {
+        const xx = Math.round(x+pitch*(a-b*slope)), yy = Math.round(y+pitch*b)
+        if (xx >= 0 && xx < w && yy >= 0 && yy < h && data[4*(yy*w+xx)] < 175) portrait++
+      }
+      if (portrait < 12) continue
+      const anchor = { x, y, height: dh, width: dw }
+      // The second point supplies a local axis only; it isn't a candidate.
+      return [anchor, { ...anchor, x: x+pitch, y: y+pitch*slope }]
+    }
+  }
+  return []
+}
+
+// Sample the paper beside the printed numbers, avoiding portraits and the seal.
+function printedPaper(data: Pixels, w: number, h: number, row: Anchor[], count: number): PrintedPaper | undefined {
+  const reds: number[] = [], blues: number[] = []
+  for (let n = 0; n < count; n++) {
+    const a = row[n]
+    for (const side of [-1.2, 1.2]) {
+      const x = Math.round(a.x + side * a.height), y = Math.round(a.y)
+      if (x < 0 || x >= w || y < 0 || y >= h) continue
+      const i = 4 * (y * w + x)
+      const r = data[i], g = data[i + 1], b = data[i + 2]
+      if (Math.max(r, g) < 185) continue
+      reds.push(r - g)
+      blues.push(b - g)
+    }
+  }
+  if (reds.length < count) return
+  const mid = reds.length >> 1
+  const red = reds.sort((a,b) => a-b)[mid], blue = blues.sort((a,b) => a-b)[mid]
+  if (red > 32) return 'pink'
+  if (blue < -36) return 'printed-yellow'
+  return Math.abs(red) < 25 && Math.abs(blue) < 25 ? 'white' : 'other'
+}
+
+// A pale stamp may be nearly grey after compression. Look for ink around
+// a small circle relative to paper just outside it, away from printed rules.
+function faintScores(data: Pixels, w: number, h: number, row: Anchor[]) {
+  const scores: number[] = []
+  const pitch = (row[row.length - 1].x - row[0].x) / (row.length - 1)
+  if (pitch < 20 || pitch > 64) return
+  const margin = Math.ceil(pitch * .3)
+  const rings: number[][] = []
+  for (let rad = Math.round(pitch * .11); rad <= pitch * .17; rad++) {
+    const ring: number[] = []
+    for (let k = 0; k < 8; k++) {
+      const u = Math.cos(k * Math.PI / 4), v = Math.sin(k * Math.PI / 4)
+      for (const r of [rad * 1.67, rad]) ring.push((Math.round(v * r) * w + Math.round(u * r)) * 4)
+    }
+    rings.push(ring)
+  }
+  for (let n = 0; n < row.length; n++) {
+    const a = row[Math.min(n, row.length - 2)], b = row[Math.min(n + 1, row.length - 1)]
+    const dx = b.x - a.x, dy = b.y - a.y
+    let best = 0
+    for (const ring of rings) {
+      for (let depth = .47; depth <= .97; depth += 1 / pitch) {
+        const cy = Math.round(row[n].y - depth * dx)
+        const cx = Math.round(row[n].x + depth * dy)
+        if (cy < margin || cy >= h - margin) continue
+        const left = Math.max(margin, Math.round(cx - pitch * .22))
+        const right = Math.min(w - margin - 1, cx + pitch * .22)
+        for (let x = left; x <= right; x++) {
+          const p = (cy * w + x) * 4
+          let weak = 100, second = 100, total = 0, red = 0, paper = 0
+          for (let k = 0; k < 16; k += 2) {
+            const outside = p + ring[k], inside = p + ring[k + 1]
+            const g = data[outside + 1]
+            if (g < 168 || Math.abs(data[outside] - g) > 25 || Math.abs(data[outside + 2] - g) > 30) {
+              total = 0
+              break
+            }
+            const contrast = g - data[inside + 1]
+            red += data[inside] - data[inside + 1] - (data[outside] - g)
+            paper += g
+            total += Math.min(25, contrast)
+            if (contrast < weak) { second = weak; weak = contrast }
+            else if (contrast < second) second = contrast
+            if (second < 2) break
+          }
+          if (second < 2 || total <= 0 || red < 6 || paper / 8 - data[p + 1] > 30) continue
+          // The diagonal stroke can cross the centre. Look for paper on either side
+          // of it so a uniformly filled spot cannot qualify as a faint ring.
+          const inner = Math.max(data[p+1], data[p-3], data[p+5], data[p+1-4*w], data[p+1+4*w])
+          if (inner < (paper - total) / 8 + 2) continue
+          best = Math.max(best, total / 8 + Math.min(8, red / 8))
+        }
+      }
+    }
+    scores.push(best)
+  }
+  return scores
+}
+
+export function readBallot(data: Pixels,w: number,h: number,count: number, zone = 1, detectPaper = false): BallotResult {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES) return waiting
+  const row=count === 1 ? singleRow(data,w,h,zone) : findRow(data,w,h,count,zone)
   if (!row.length) return waiting
   // Normalize to column widths, following perspective and the slant of the paper.
-  const unit=64, top=1.22, width=count*unit, height=Math.ceil((top+2.45)*unit)
+  const unit=64, top=1.22, width=count*unit, height=Math.ceil((top-.17)*unit)
+  // Limit ink detection to the box above the ordinal. Hands, faces and
+  // party symbols below the row must not count as a second stamp.
   const red=new Int16Array(width*height), mask=new Uint8Array(width*height)
   for (let x=0;x<width;x++) {
     const column=(x+.5)/unit-.5
-    const k=Math.max(0,Math.min(count-2,Math.floor(column)))
+    const k=Math.max(0,Math.min(row.length-2,Math.floor(column)))
     const a=row[k], b=row[k+1], dx=b.x-a.x, dy=b.y-a.y
     for (let y=0;y<height;y++) {
       const depth=y/unit-top
@@ -91,13 +304,13 @@ export function readBallot(data: Pixels,w: number,h: number,count: number): Ball
   const samples=new Int16Array(8)
   for (let y=2;y<height-2;y++) for (let x=2;x<width-2;x++) {
     const p=y*width+x
-    if (red[p]<12) continue
+    if (red[p]<5) continue
     for (let j=0;j<8;j++) {
       const [dx,dy]=offsets[j]
       samples[j]=red[Math.min(height-1,Math.max(0,y+dy))*width+Math.min(width-1,Math.max(0,x+dx))]
     }
     samples.sort()
-    if (red[p]-samples[3]>=10) mask[p]=1
+    if (red[p]-samples[3]>=12) mask[p]=1
   }
   const numbers=new Set<number>()
   let boundary=false, uncertain=false
@@ -117,6 +330,12 @@ export function readBallot(data: Pixels,w: number,h: number,count: number): Ball
       if (rad>.49 && rad<1.35 && mask[y*width+x]) sectors|=1<<(Math.floor((Math.atan2(ny,nx)+Math.PI)*4/Math.PI)%8)
     }
     if (sectors!==255) continue
+    // Single-column coordinates are extrapolated from the seal. Near the
+    // paper edge the colour transition can resemble a small closed stamp.
+    if (count === 1 && (cx < unit*.25 || cx > unit*.75 || cy < unit*.2)) {
+      uncertain = true
+      continue
+    }
     const crossesLine=Math.abs(center-Math.round(center)) < bw/(2*unit)+.04
     if ((empty<interior*.10 || density>.86) && !crossesLine) { uncertain=true; continue }
     numbers.add(Math.floor(center)+1)
@@ -127,8 +346,8 @@ export function readBallot(data: Pixels,w: number,h: number,count: number): Ball
   }
   // Close-ups may crop the paper itself. Extrapolate from the printed row,
   // including the seal margin, and clip the outline to the visible image.
-  const first = row[0], last = row[count - 1]
-  const dx = (last.x - first.x) / (count - 1), dy = (last.y - first.y) / (count - 1)
+  const first = row[0], last = row[row.length - 1]
+  const dx = (last.x - first.x) / (row.length - 1), dy = (last.y - first.y) / (row.length - 1)
   const corners = [-3.1, count - 0.5].flatMap(col => [-1.22, 3.43].map(depth => ({
     x: first.x + col * dx - depth * dy,
     y: first.y + col * dy + depth * dx,
@@ -137,8 +356,12 @@ export function readBallot(data: Pixels,w: number,h: number,count: number): Ball
   const x = Math.max(0, Math.min(...xs)), y = Math.max(0, Math.min(...ys))
   const bounds = { x, y, w: Math.min(w, Math.max(...xs)) - x, h: Math.min(h, Math.max(...ys)) - y }
   const ids=[...numbers].sort((a,b)=>a-b)
-  if (boundary) return {kind:'review',bounds,numbers:ids,text:ids.join('、')+' 號附近有壓線印記，請覆核'}
-  if (ids.length>1) return {kind:'multiple',bounds,numbers:ids,text:ids.join('、')+' 號有印記，疑似無效，請確認反印'}
-  if (ids.length===1 && !uncertain) return {kind:'single',bounds,numbers:ids,text:ids[0]+' 號候選人・疑似有效'}
-  return {kind:'review',bounds,numbers:ids,text:'圈印不清或未見圈印，請覆核'}
+  const paper = detectPaper ? printedPaper(data, w, h, row, count) : undefined
+  if (boundary) return {kind:'review',paper,bounds,numbers:ids,text:ids.join('、')+' 號附近有壓線印記，請覆核'}
+  if (ids.length>1) return {kind:'multiple',paper,bounds,numbers:ids,text:ids.join('、')+' 號有印記，疑似無效，請確認反印'}
+  const faint = !uncertain && count > 1 ? faintScores(data, w, h, row) : undefined
+  if (ids.length && faint?.some((score, i) => i + 1 !== ids[0] && score > 8))
+    return {kind:'review',paper,bounds,numbers:ids,text:'其他欄位疑似有淡印，請覆核'}
+  if (ids.length===1 && !uncertain) return {kind:'single',paper,bounds,numbers:ids,text:ids[0]+' 號候選人・疑似有效'}
+  return {kind:'review',paper,bounds,faint,numbers:ids,text:'圈印不清或未見圈印，請覆核'}
 }

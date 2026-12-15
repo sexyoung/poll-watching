@@ -179,13 +179,15 @@ function drawBallot(ctx: CanvasRenderingContext2D, px: number, overlay: BallotOv
   if (candidate) {
     const x = left + w / 2
     const bottom = Math.min(top + h, ctx.canvas.height - 29 * px)
-    ctx.translate(Math.max(12 * px, Math.min(ctx.canvas.width - 12 * px, x)), bottom + 15 * px)
+    const half = candidate >= 10 ? 17 : 11
+    const margin = (half + 1) * px
+    ctx.translate(Math.max(margin, Math.min(ctx.canvas.width - margin, x)), bottom + 15 * px)
     ctx.scale(px, px)
     ctx.fillStyle = '#47ffac'
     ctx.strokeStyle = '#09271f'
     ctx.lineWidth = 1.5
     ctx.beginPath()
-    ctx.roundRect(-11, -12, 22, 24, 5)
+    ctx.roundRect(-half, -12, half * 2, 24, 5)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#09271f'

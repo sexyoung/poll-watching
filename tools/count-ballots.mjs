@@ -1,13 +1,14 @@
 // node tools/count-ballots.mjs <video> <candidate count> [display zone bottom, 0–1]
 import { execFileSync, spawn } from 'node:child_process'
+import { MAX_CANDIDATES } from '../src/ballot.ts'
 import { readColumns } from '../src/ballot-columns.ts'
 import { BallotSession } from '../src/ballot-session.ts'
 
 const [video, columns, bottom = '1'] = process.argv.slice(2)
 const count = Number(columns),
   zone = Number(bottom)
-if (!video || !Number.isInteger(count) || count < 2 || count > 9 || !(zone > 0 && zone <= 1)) {
-  throw new Error('用法：node tools/count-ballots.mjs <影片> <候選人數 2–9> [亮票區下緣比例，例如 0.25]')
+if (!video || !Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES || !(zone > 0 && zone <= 1)) {
+  throw new Error(`用法：node tools/count-ballots.mjs <影片> <候選人數 1–${MAX_CANDIDATES}> [亮票區下緣比例，例如 0.25]`)
 }
 // Ask FFmpeg for the actual display dimensions, including phone rotation.
 const meta = JSON.parse(
@@ -71,7 +72,7 @@ async function readFrames() {
       used += length
       from += length
       if (used !== frame.length) continue
-      const event = session.observe(frames++ / fps, readColumns(frame, w, h, count, zone))
+      const event = session.observe(frames++ / fps, readColumns(frame, w, h, count, zone, session.paper))
       if (event) events.push(event)
       used = 0
     }
