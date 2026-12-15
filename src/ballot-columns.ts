@@ -1,5 +1,5 @@
-// Read a row of printed candidate boxes on a yellow mayoral ballot. Sample
-// relative to the upper paper edge so a tilted or bowed sheet can still be read.
+// Read a single row of candidate boxes, including tilted or bowed paper.
+import { readLongPaper, type LongPaperGuide } from './ballot-long.ts'
 import { components } from './vision.ts'
 import type { Rect } from './geometry'
 import { MAX_CANDIDATES, readBallot, type Anchor, type PrintedPaper } from './ballot.ts'
@@ -15,6 +15,8 @@ export interface Match {
 // Close-up yellow ballots without a visible seal also need the printed row reader.
 export type PaperMode = 'yellow' | PrintedPaper
 export interface ColumnReading {
+  longPaper?: { pitch: number; complete: boolean }
+  held?: boolean
   row?: Anchor[]
   confirmation?: { candidate: number; sharp: boolean; hits: number; direct: boolean }
   paper?: PaperMode
@@ -31,8 +33,13 @@ export function readColumns(
   count: number,
   zoneBottom = 1,
   locked?: PaperMode,
+  guide?: LongPaperGuide,
 ): ColumnReading {
   if (!Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES) return { present: false }
+  if (count >= 10 && (!locked || locked === 'white')) {
+    const long = readLongPaper(pixels, width, height, count, zoneBottom, guide)
+    if (long) return long
+  } else guide?.reset()
   if (count === 1 || (locked && locked !== 'yellow'))
     return readPrintedRow(pixels, width, height, count, zoneBottom, !locked)
   const step = Math.max(2, Math.round(Math.max(width, height) / 640))

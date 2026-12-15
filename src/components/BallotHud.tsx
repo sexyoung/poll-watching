@@ -33,9 +33,11 @@ export function BallotHud({
   const session = useMemo(() => new BallotSession(count), [count])
   const waiting = '等待亮票'
   const [message, setMessage] = useState(waiting)
+  const [calibrated, setCalibrated] = useState(false)
   const [, refresh] = useState(0)
   useEffect(() => {
     setMessage(waiting)
+    setCalibrated(false)
     if (hidden || !count) {
       session.resetPaper()
       return
@@ -85,8 +87,9 @@ export function BallotHud({
       const image = ctx.getImageData(0, 0, w, h)
       worker.postMessage({ image, count, zone, paper: session.paper, time: lastVideoTime }, [image.data.buffer])
     }
-    worker.onmessage = ({ data }: MessageEvent<ColumnReading>) => {
+    worker.onmessage = ({ data }: MessageEvent<ColumnReading & { calibrated: boolean }>) => {
       if (!active) return
+      setCalibrated(data.calibrated)
       const previousPaper = session.paper
       const event = session.observe(lastVideoTime, data)
       if (event || previousPaper !== session.paper) refresh((n) => n + 1)
@@ -95,7 +98,8 @@ export function BallotHud({
       overlay.current = data.bounds
         ? { bounds: data.bounds, candidate: number, width: canvas.width, height: canvas.height, captured }
         : null
-      setMessage(data.present ? (number ? '目前亮票 · ' + number + ' 號' : '正在確認圈印') : waiting)
+      if (data.present) setMessage(number ? '暫判 ' + number + ' 號，放下後計票' : '正在確認圈印')
+      else setMessage(data.held && session.tracking ? '持續追蹤同張選票' : waiting)
       schedule()
     }
     worker.onerror = () => {
@@ -148,10 +152,12 @@ export function BallotHud({
           {session.paper ? (
             <>
               已鎖定{paperLabels[session.paper]}
+              {calibrated && ' · 已校準欄距'}
               <button type="button" onClick={() => {
                 session.resetPaper()
+                setCalibrated(false)
                 refresh((n) => n + 1)
-              }}>重新偵測票色</button>
+              }}>{calibrated ? '重新偵測票色與欄距' : '重新偵測票色'}</button>
             </>
           ) : '自動偵測票色'}
         </div>

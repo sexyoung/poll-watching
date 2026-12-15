@@ -118,3 +118,12 @@ test('yellow paper locks within one showing, survives gaps and resets without lo
   assert.equal(session.paper, undefined)
   assert.equal(session.counts[2], 1)
 })
+
+test('the 550 ms gap boundary does not split a presentation at later timestamps', () => {
+  const session = new BallotSession(6)
+  const reading = sample(3)
+  session.observe(491.5, reading)
+  session.observe(491.55, reading)
+  assert.equal(session.observe(492.1, reading), null)
+  assert.deepEqual(session.observe(492.7, reading), { start: 491.5, end: 492.1, candidate: 3 })
+})

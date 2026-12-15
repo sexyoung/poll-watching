@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { MAX_CANDIDATES } from '../src/ballot.ts'
 import { readColumns } from '../src/ballot-columns.ts'
+import { LongPaperGuide } from '../src/ballot-long.ts'
 import { BallotTracker } from '../src/ballot-tracker.ts'
 import { BallotSession } from '../src/ballot-session.ts'
 
@@ -59,6 +60,7 @@ const finished = new Promise((resolve, reject) => {
   decoder.once('error', reject)
   decoder.once('close', (code) => (code === 0 ? resolve() : reject(new Error('影片解碼中斷：' + code))))
 })
+const guide = new LongPaperGuide()
 const tracker = new BallotTracker()
 const session = new BallotSession(count)
 const events = []
@@ -75,7 +77,7 @@ async function readFrames() {
       from += length
       if (used !== frame.length) continue
       const time = frames++ / fps
-      const reading = readColumns(frame, w, h, count, zone, session.paper)
+      const reading = readColumns(frame, w, h, count, zone, session.paper, guide)
       const event = session.observe(time, tracker.update(time, frame, w, h, reading))
       if (event) events.push(event)
       used = 0

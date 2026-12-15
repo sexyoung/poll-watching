@@ -1,4 +1,6 @@
 import { blurredStampScores, faintScores, type Anchor } from './ballot.ts'
+import { stillRaised } from './ballot-long.ts'
+import type { Rect } from './geometry'
 import type { ColumnReading } from './ballot-columns'
 
 type Pixels = Uint8Array | Uint8ClampedArray
@@ -115,18 +117,31 @@ function observeTrack(t: Track, data: Pixels, w: number, h: number) {
   return true
 }
 
-// Only corroborate existing presentations. Tracking never opens or extends one.
+// Tracking never opens a presentation. Only a visible partial row can extend one.
 export class BallotTracker {
   private active: Track[] = []
+  private raised?: { bounds: Rect; pitch: number; seen: number }
   private last = -Infinity
   private width = 0
   private height = 0
 
   update(time: number, data: Pixels, w: number, h: number, reading: ColumnReading): ColumnReading {
-    if (time <= this.last || time-this.last > .15 || w !== this.width || h !== this.height) this.active = []
+    const reset = time <= this.last || w !== this.width || h !== this.height
+    if (reset || time - this.last > 0.15) this.active = []
+    if (reset) this.raised = undefined
     this.last = time
     this.width = w
     this.height = h
+    if (reading.present) {
+      this.raised = reading.longPaper && reading.bounds
+        ? { bounds: reading.bounds, pitch: reading.longPaper.pitch, seen: time } : undefined
+    } else if (this.raised) {
+      if (time - this.raised.seen > 0.55 + 1e-9) this.raised = undefined
+      else if (stillRaised(data, w, h, this.raised.bounds, this.raised.pitch)) {
+        this.raised.seen = time
+        reading = { ...reading, held: true }
+      }
+    }
     const row = reading.row
     // A paper rule can be mistaken for digit one. Do not seed a shifted
     // copy of an active track when the other digits still line up.
