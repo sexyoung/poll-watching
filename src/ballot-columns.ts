@@ -1,5 +1,6 @@
 // Read a single row of candidate boxes, including tilted or bowed paper.
-import { readLongPaper, type LongPaperGuide } from './ballot-long.ts'
+import { readLongPaper, type LongPaperGuide, type PaperSeal } from './ballot-long.ts'
+import { alignGrid, stampCells, type StampReader } from './stamp-cells.ts'
 import { components } from './vision.ts'
 import type { Rect } from './geometry'
 import { MAX_CANDIDATES, readBallot, type Anchor, type PrintedPaper } from './ballot.ts'
@@ -22,6 +23,8 @@ export interface ColumnReading {
   paper?: PaperMode
   bounds?: Rect
   present: boolean
+  detection?: { corners: import('./sheet').Quad; confidence: number }
+  stampScores?: number[]
   match?: Match
 }
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
@@ -34,10 +37,12 @@ export function readColumns(
   zoneBottom = 1,
   locked?: PaperMode,
   guide?: LongPaperGuide,
+  classify?: StampReader,
+  seals?: PaperSeal[],
 ): ColumnReading {
   if (!Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES) return { present: false }
   if (count >= 10 && (!locked || locked === 'white')) {
-    const long = readLongPaper(pixels, width, height, count, zoneBottom, guide)
+    const long = readLongPaper(pixels, width, height, count, zoneBottom, guide, seals, classify)
     if (long) return long
   } else guide?.reset()
   if (count === 1 || (locked && locked !== 'yellow'))
@@ -57,6 +62,7 @@ export function readColumns(
   const labels = new Int32Array(w * h)
   const regions = components(mask, w, h, labels)
   let present = false
+  let readStamps: (() => number[] | undefined) | undefined
   let match: Match | undefined
   let bounds: Rect | undefined
   for (let id = 0; id < regions.length; id++) {
@@ -97,8 +103,6 @@ export function readColumns(
     // Keep the whole paper visible even before the portraits are in focus.
     const x = Math.max(0, (x0 - 1) * step), y = Math.max(0, (y0 - 1) * step)
     const paper = { x, y, w: Math.min(width, (x1 + 2) * step) - x, h: Math.min(height, (y1 + 2) * step) - y }
-    if (!match && (!bounds || paper.w * paper.h > bounds.w * bounds.h)) bounds = paper
-    if (y0 === 0) continue
     const origin = x0 * step,
       end = x1 * step
     function edge(x: number) {
@@ -110,6 +114,26 @@ export function readColumns(
       const i = 4 * (Math.round(y) * width + Math.round(x))
       return pixels[i + 1]
     }
+    // Run inference once on the selected paper. The stamp grid can still
+    // be visible when a hand obscures too many portraits for a match.
+    function selectPaper(portraits?: { first: number; spacing: number; slope: number }) {
+      bounds = paper
+      readStamps = classify && count >= 4 && y0 > 0 ? () => {
+        const grid = alignGrid(gray, edge, origin, end, tall, count, sealX[Math.floor(sealX.length * 0.96)])
+        if (!grid) {
+          // A fold can erase the upper rules while the faces remain visible.
+          // This alternative view is for inference only (below training quality).
+          if (!portraits || Math.abs(portraits.slope) >= 0.55) return
+          const { first, spacing, slope } = portraits
+          const x = first + slope * tall * 0.26
+          return classify(stampCells(pixels, width, height, count, x, spacing, tall, slope, -slope, edge, end), 0)
+        }
+        const { first, spacing, slope, shear, quality } = grid
+        return classify(stampCells(pixels, width, height, count, first, spacing, tall, slope, shear, edge, end), quality)
+      } : undefined
+    }
+    if (!match && (!bounds || paper.w * paper.h > bounds.w * bounds.h)) selectPaper()
+    if (y0 === 0) continue
     // The smaller structure-tensor eigenvalue measures ink variation in two
     // directions. Straight borders and smooth lighting gradients score low.
     function inkTexture(x: number, y: number, spacing: number) {
@@ -283,11 +307,12 @@ export function readColumns(
       .sort((a, b) => b.score - a.score)
     if (!match || ranked[0].score > match.score) {
       match = { ...ranked[0], scores: candidates, quality: median(sharpness) }
-      bounds = paper
+      selectPaper({ first, spacing, slope })
     }
   }
   if (!present && !locked) return readPrintedRow(pixels, width, height, count, zoneBottom, true)
-  return { present, match, bounds, paper: !locked && match ? 'yellow' : undefined }
+  const stampScores = readStamps?.()
+  return { present, match, bounds, ...(stampScores && { stampScores }), paper: !locked && match ? 'yellow' : undefined }
 }
 
 // This path uses the printed layout regardless of the paper colour. For multiple

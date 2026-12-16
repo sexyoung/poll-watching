@@ -1,3 +1,4 @@
+import {longStampCells,type StampReader} from './stamp-cells.ts'
 import { components } from './vision.ts'
 import type { Rect } from './geometry'
 import type { ColumnReading } from './ballot-columns.ts'
@@ -252,15 +253,11 @@ function marks(data: Pixels, w: number, h: number, row: Point[], pitch: number) 
   })
 }
 
-export function readLongPaper(
-  data: Pixels,
-  w: number,
-  h: number,
-  count: number,
-  zone: number,
-  guide?: LongPaperGuide,
-): ColumnReading | undefined {
-  const reference = guide?.forCount(count)
+// A seal is a scale and position proposal only. Neither reader should
+// count a paper solely because it found a red square.
+export type PaperSeal = { seal: Point; unit: number }
+export function paperSeals(data: Pixels, w: number, h: number): PaperSeal[] {
+  const seals: PaperSeal[] = []
   const sw = Math.ceil(w / 2),
     sh = Math.ceil(h / 2)
   const mask = new Uint8Array(sw * sh)
@@ -287,6 +284,23 @@ export function readLongPaper(
       continue
     const seal = { x: c.x0 + c.x1, y: c.y0 + c.y1 }
     const unit = (bw + bh) / 2
+    seals.push({seal, unit})
+  }
+  return seals
+}
+
+export function readLongPaper(
+  data: Pixels,
+  w: number,
+  h: number,
+  count: number,
+  zone: number,
+  guide?: LongPaperGuide,
+  seals = paperSeals(data, w, h),
+  classify?: StampReader,
+): ColumnReading | undefined {
+  const reference = guide?.forCount(count)
+  for (const { seal, unit } of seals) {
     const fit = portraits(data, w, h, seal, unit, count, reference)
     if (!fit) continue
     const { row } = fit
@@ -318,6 +332,7 @@ export function readLongPaper(
       paper: 'white',
       longPaper: { pitch, complete: fit.complete },
     }
+    if (classify) result.stampScores = classify(longStampCells(data, w, h, row, pitch), pitch)
     if (score > 8 && scores.filter((s) => s > 8).length === 1)
       result.match = { candidate: scores.indexOf(score) + 1, score, scores, quality: 8 }
     return result

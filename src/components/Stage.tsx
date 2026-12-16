@@ -169,7 +169,12 @@ function drawBallot(ctx: CanvasRenderingContext2D, px: number, overlay: BallotOv
   const left = bounds.x * sx, top = bounds.y * sy
   const w = bounds.w * sx, h = bounds.h * sy
   ctx.beginPath()
-  ctx.rect(left, top, w, h)
+  if (overlay.detection) {
+    const [first, ...others] = overlay.detection.corners
+    ctx.moveTo(first.x*sx, first.y*sy)
+    for (const point of others) ctx.lineTo(point.x*sx, point.y*sy)
+    ctx.closePath()
+  } else ctx.rect(left, top, w, h)
   ctx.strokeStyle = 'rgba(0,20,18,.72)'
   ctx.lineWidth = (candidate ? 4 : 3) * px
   ctx.stroke()

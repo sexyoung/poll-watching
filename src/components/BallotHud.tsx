@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react'
+import { takeVideoFrame } from '../ballot-frame'
 import { BallotSession } from '../ballot-session'
 import { MAX_CANDIDATES } from '../ballot'
 import type { ColumnReading } from '../ballot-columns'
@@ -11,6 +12,7 @@ const paperLabels = {
 
 export interface BallotOverlay {
   bounds: NonNullable<ColumnReading['bounds']>
+  detection?: ColumnReading['detection']
   candidate: number | null
   width: number
   height: number
@@ -29,14 +31,18 @@ export function BallotHud({
   frame: () => Frame | null
 }) {
   const [count, setCount] = useState(0)
+  const [ai, setAi] = useState(false)
+  const [locate, setLocate] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
   const [zone, setZone] = useState(1)
-  const session = useMemo(() => new BallotSession(count), [count])
+  const session = useMemo(() => new BallotSession(count, locate), [count, locate])
   const waiting = '等待亮票'
   const [message, setMessage] = useState(waiting)
   const [calibrated, setCalibrated] = useState(false)
   const [, refresh] = useState(0)
   useEffect(() => {
-    setMessage(waiting)
+    setUnavailable(false)
+    setMessage(locate ? '正在載入定位模型' : waiting)
     setCalibrated(false)
     if (hidden || !count) {
       session.resetPaper()
@@ -47,6 +53,7 @@ export function BallotHud({
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     let timer: ReturnType<typeof setTimeout>
     let active = true
+    let nativeFrames = true
     let captured = 0
     let lastVideoTime = -1
     let cancelFrame: (() => void) | undefined
@@ -83,23 +90,52 @@ export function BallotHud({
         canvas.height = h
       }
       captured = performance.now()
+      const request = { count, zone, ai, locate, paper: session.paper, time: lastVideoTime }
+      if (nativeFrames && video.img instanceof HTMLVideoElement) {
+        const image = takeVideoFrame(video.img, w, h)
+        if (image) {
+          try {
+            worker.postMessage({ ...request, image }, [image])
+            return
+          } catch {
+            image.close()
+            nativeFrames = false
+          }
+        }
+      }
       ctx.drawImage(video.img, 0, 0, w, h)
       const image = ctx.getImageData(0, 0, w, h)
-      worker.postMessage({ image, count, zone, paper: session.paper, time: lastVideoTime }, [image.data.buffer])
+      worker.postMessage({ ...request, image }, [image.data.buffer])
     }
-    worker.onmessage = ({ data }: MessageEvent<ColumnReading & { calibrated: boolean }>) => {
+    worker.onmessage = ({ data }: MessageEvent<(ColumnReading & { calibrated: boolean; unavailable: boolean }) | { retryCanvas: true }>) => {
       if (!active) return
+      if ('retryCanvas' in data) {
+        nativeFrames = false
+        schedule()
+        return
+      }
+      setUnavailable(data.unavailable)
       setCalibrated(data.calibrated)
       const previousPaper = session.paper
       const event = session.observe(lastVideoTime, data)
       if (event || previousPaper !== session.paper) refresh((n) => n + 1)
       // A previous consensus alone cannot locate a mark on a blurred frame.
-      const number = data.present && data.bounds ? session.candidate() : null
-      overlay.current = data.bounds
-        ? { bounds: data.bounds, candidate: number, width: canvas.width, height: canvas.height, captured }
+      const present = session.hasPaper(data)
+      const number = present && data.bounds ? session.previewCandidate() : null
+      overlay.current = data.bounds && (present || data.detection)
+        ? {
+            bounds: data.bounds,
+            // Once the long row fits, its bounds include both outermost columns.
+            detection: data.longPaper ? undefined : data.detection,
+            candidate: number,
+            width: canvas.width,
+            height: canvas.height,
+            captured,
+          }
         : null
-      if (data.present) setMessage(number ? '暫判 ' + number + ' 號，放下後計票' : '正在確認圈印')
-      else setMessage(data.held && session.tracking ? '持續追蹤同張選票' : waiting)
+      if (present) setMessage(number ? '暫判 ' + number + ' 號，放下後計票' : '正在確認圈印')
+      else if (data.held && session.tracking) setMessage('持續追蹤同張選票')
+      else setMessage(data.detection ? '確認白票欄位中' : waiting)
       schedule()
     }
     worker.onerror = () => {
@@ -115,7 +151,7 @@ export function BallotHud({
       worker.terminate()
       if (session.finish()) refresh((n) => n + 1)
     }
-  }, [hidden, count, frame, role, zone, session, overlay])
+  }, [hidden, count, ai, locate, frame, role, zone, session, overlay])
   const totals = (
     <div className="ballot-totals" aria-label="已辨識票數">
       {session.counts.map((total, i) => (
@@ -137,6 +173,18 @@ export function BallotHud({
           ))}
         </select>
       </label>
+      {!count && (
+        <label>
+          <input type="checkbox" checked={ai || locate} disabled={locate} onChange={(e) => setAi(e.target.checked)} />
+          AI 輔助圈印（實驗，已測試 6 人黃票與 14 人白票）
+        </label>
+      )}
+      {!count && (
+        <label>
+          <input type="checkbox" checked={locate} onChange={(e) => setLocate(e.target.checked)} />
+          AI 票面定位（實驗，含圈印辨識）
+        </label>
+      )}
       {count > 0 && (
         <label>
           亮票位置
@@ -149,6 +197,8 @@ export function BallotHud({
       )}
       {count > 0 && (
         <div className="ballot-paper">
+          {locate && (unavailable ? '定位模型無法使用，已切回原有定位 · ' : 'AI 定位 · ')}
+          {ai && !locate && count >= 4 && (!session.paper || session.paper === 'yellow' || (session.paper === 'white' && count >= 10)) && 'AI 輔助 · '}
           {session.paper ? (
             <>
               已鎖定{paperLabels[session.paper]}

@@ -180,9 +180,12 @@ export function App() {
     opening.current = true
     setCameraBusy(true)
     try {
+      // Match the ballot reader's 1920px limit so the camera can supply
+      // frames directly. The tally sheet reader uses its higher resolution.
+      const [width, height] = counting ? [2560, 1440] : [1920, 1080]
       const s = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: width }, height: { ideal: height } },
       })
       if (session !== cameraSession.current) {
         s.getTracks().forEach(track => track.stop())

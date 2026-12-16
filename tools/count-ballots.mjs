@@ -1,16 +1,32 @@
 // node tools/count-ballots.mjs <video> <candidate count> [display zone bottom, 0–1]
+import { parseArgs } from 'node:util'
+import { closeSync, readFileSync, openSync, writeSync } from 'node:fs'
+import { basename } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { MAX_CANDIDATES } from '../src/ballot.ts'
 import { readColumns } from '../src/ballot-columns.ts'
 import { LongPaperGuide } from '../src/ballot-long.ts'
 import { BallotTracker } from '../src/ballot-tracker.ts'
+import { classifyStamps } from '../src/stamp-model.ts'
+import { createDetector, frameSeals, withDetection } from '../src/ballot-detector.ts'
 import { BallotSession } from '../src/ballot-session.ts'
 
-const [video, columns, bottom = '1'] = process.argv.slice(2)
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    detector: { type: 'boolean' },
+    ai: { type: 'boolean' },
+    trace: { type: 'string' },
+    samples: { type: 'string' },
+  },
+})
+const [video, columns, bottom = '1'] = positionals
 const count = Number(columns),
   zone = Number(bottom)
 if (!video || !Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES || !(zone > 0 && zone <= 1)) {
-  throw new Error(`用法：node tools/count-ballots.mjs <影片> <候選人數 1–${MAX_CANDIDATES}> [亮票區下緣比例，例如 0.25]`)
+  throw new Error(
+    `用法：node tools/count-ballots.mjs <影片> <候選人數 1–${MAX_CANDIDATES}> [亮票區下緣比例，例如 0.25] [--ai | --detector] [--trace 檔名]`,
+  )
 }
 // Ask FFmpeg for the actual display dimensions, including phone rotation.
 const meta = JSON.parse(
@@ -31,11 +47,19 @@ const meta = JSON.parse(
   ),
 ).streams[0]
 let { width: w, height: h } = meta
-if (Math.abs(meta.side_data_list?.[0]?.rotation ?? 0) % 180 === 90) [w, h] = [h, w]
+if (Math.abs(meta.side_data_list?.find((entry) => Number.isFinite(entry.rotation))?.rotation ?? 0) % 180 === 90)
+  [w, h] = [h, w]
 const scale = Math.min(1, 1920 / Math.max(w, h))
 w = Math.round(w * scale)
 h = Math.round(h * scale)
 const fps = 20
+// Only the tiny per-cell crops are written, never full frames.
+const trace = values.trace ? openSync(values.trace, 'wx') : undefined
+const samples = values.samples ? openSync(values.samples, 'wx') : undefined
+if (samples !== undefined) writeSync(samples, JSON.stringify({ video: basename(video), count, zone, fps }) + '\n')
+const detector = values.detector
+  ? createDetector(async file => readFileSync(new URL('../public/models/'+file, import.meta.url)))
+  : undefined
 const decoder = spawn(
   'ffmpeg',
   [
@@ -62,7 +86,7 @@ const finished = new Promise((resolve, reject) => {
 })
 const guide = new LongPaperGuide()
 const tracker = new BallotTracker()
-const session = new BallotSession(count)
+const session = new BallotSession(count, !!detector)
 const events = []
 const frame = Buffer.alloc(w * h * 4)
 let used = 0,
@@ -77,8 +101,28 @@ async function readFrames() {
       from += length
       if (used !== frame.length) continue
       const time = frames++ / fps
-      const reading = readColumns(frame, w, h, count, zone, session.paper, guide)
-      const event = session.observe(time, tracker.update(time, frame, w, h, reading))
+      let patches, quality
+      const infer = values.ai || detector ? classifyStamps : undefined
+      const classify =
+        samples === undefined
+          ? infer
+          : (cells, q) => {
+              quality = q
+              patches = Buffer.concat(cells).toString('base64')
+              return infer?.(cells)
+            }
+      const seals = frameSeals(frame, w, h, count, session.paper)
+      let reading = readColumns(frame, w, h, count, zone, session.paper, guide, classify, seals)
+      if (detector)
+        reading = await withDetection(detector, reading, frame, w, h, count, zone, session.paper, classify, seals)
+      if (samples !== undefined && patches) {
+        writeSync(samples, JSON.stringify({ time, quality, patches }) + '\n')
+      }
+      reading = tracker.update(time, frame, w, h, reading)
+      if (trace !== undefined && (reading.present || reading.held || reading.confirmation)) {
+        writeSync(trace, JSON.stringify([frames - 1, reading]) + '\n')
+      }
+      const event = session.observe(time, reading)
       if (event) events.push(event)
       used = 0
     }
@@ -86,6 +130,9 @@ async function readFrames() {
   if (used || !frames) throw new Error('影片沒有完整影格')
 }
 await Promise.all([finished, readFrames()])
+if (samples !== undefined) closeSync(samples)
+if (trace !== undefined) closeSync(trace)
+await detector?.release()
 const last = session.finish()
 if (last) events.push(last)
 console.log(

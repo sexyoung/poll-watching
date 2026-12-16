@@ -121,6 +121,7 @@ function observeTrack(t: Track, data: Pixels, w: number, h: number) {
 export class BallotTracker {
   private active: Track[] = []
   private raised?: { bounds: Rect; pitch: number; seen: number }
+  private yellow?: { bounds: Rect; seen: number }
   private last = -Infinity
   private width = 0
   private height = 0
@@ -128,7 +129,31 @@ export class BallotTracker {
   update(time: number, data: Pixels, w: number, h: number, reading: ColumnReading): ColumnReading {
     const reset = time <= this.last || w !== this.width || h !== this.height
     if (reset || time - this.last > 0.15) this.active = []
-    if (reset) this.raised = undefined
+    if (reset) {
+      this.raised = undefined
+      this.yellow = undefined
+    }
+    // Detector dropouts are common when a presenter bends the paper.
+    // Bridge only while the interior of the last box is still yellow.
+    // The bridge cannot start a count or contribute any stamp scores.
+    if (reading.present) {
+      this.yellow = reading.detection && reading.paper === 'yellow' && reading.bounds
+        ? { bounds: reading.bounds, seen: time } : undefined
+    } else if (this.yellow) {
+      const { bounds, seen } = this.yellow
+      let paper = 0
+      if (time - seen <= 0.3 && time - this.last <= 0.15) {
+        for (let j = 2; j <= 6; j++) for (let i = 2; i <= 8; i++) {
+          const x = Math.floor(bounds.x + bounds.w * i / 10)
+          const y = Math.floor(bounds.y + bounds.h * j / 8)
+          const k = (y * w + x) * 4
+          const g = data[k+1]
+          if (g > 120 && g - data[k+2] > 20 && Math.abs(data[k]-g) < 31) paper++
+        }
+      }
+      if (paper >= 22) reading = { ...reading, held: true }
+      else this.yellow = undefined
+    }
     this.last = time
     this.width = w
     this.height = h
