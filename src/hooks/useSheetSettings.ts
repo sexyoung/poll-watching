@@ -16,7 +16,9 @@ function load(): SheetSettings {
 
 export function useSheetSettings() {
   const [settings, setSettings] = useState(load)
-  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(settings)) }, [settings])
+  useEffect(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(settings)) } catch { /* Allow counting when storage is unavailable. */ }
+  }, [settings])
 
   const setColumns = useCallback((n: number) => {
     setSettings(s => ({ ...s, columns: Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, n)) }))

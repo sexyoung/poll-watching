@@ -1,0 +1,15 @@
+{
+  "name": "正字計數器",
+  "short_name": "正字計數器",
+  "lang": "zh-Hant",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1714",
+  "theme_color": "#0d1714",
+  "icons": [
+    { "src": "tally-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "tally-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

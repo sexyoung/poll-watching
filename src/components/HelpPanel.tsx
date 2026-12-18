@@ -2,6 +2,14 @@
 export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <aside id="helpPanel" hidden={!open}>
+      {import.meta.env.PROD && <>
+        <h2>離線啟動</h2>
+        <ul>
+          <li>每支手機都要先連網。若要從主畫面啟動，請先加入主畫面，再從圖示開啟。</li>
+          <li>關閉相機，在「使用模式」按「準備離線使用」。看到「可離線使用」後，斷網重開並試拍。若檔案不齊，請連網後按「重新準備」。</li>
+          <li>離線檔案只包含程式與模型。關閉網頁會清除本場累計，相機仍需授權。</li>
+        </ul>
+      </>}
       <h2>使用模式（選單的手機圖示）</h2>
       <ul>
         <li><b>單機模式</b>：只有一支手機時，拍唱票員亮出的選票，自己累計各號次票數。</li>

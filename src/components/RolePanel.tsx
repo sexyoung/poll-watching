@@ -2,9 +2,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ROLE_NAMES, type Role } from '../hooks/useRole'
 import { BallotIcon, PhoneIcon, TallyIcon } from './Icons'
+import { OfflineSetup } from './OfflineSetup'
 
 export interface RolePanelProps {
   open: boolean
+  cameraOn: boolean
   role: Role | null
   onPick: (role: Role) => void
   /** 沒給就不顯示「取消」（剛進畫面時一定要確認模式） */
@@ -17,7 +19,7 @@ const OPTIONS: { role: Role; icon: ReactNode; title: string; tag?: string; text:
   { role: 'tally', icon: <TallyIcon />, title: '計數端', tag: '雙機', text: '拍記票紙上的正字，計算各號次票數。' },
 ]
 
-export function RolePanel({ open, role, onPick, onCancel }: RolePanelProps) {
+export function RolePanel({ open, cameraOn, role, onPick, onCancel }: RolePanelProps) {
   const [draft, setDraft] = useState<Role | null>(role)
   useEffect(() => { if (open) setDraft(role) }, [open, role]) // 每次打開都從目前的模式開始
 
@@ -37,6 +39,7 @@ export function RolePanel({ open, role, onPick, onCancel }: RolePanelProps) {
         ))}
       </div>
       <p className="note">雙機模式：兩支手機分工，一支當亮票端、一支當計數端，再互相核對。</p>
+      {import.meta.env.PROD && open && !cameraOn && <OfflineSetup />}
       <div className="actions">
         {onCancel && <button id="roleCancel" className="text" type="button" onClick={onCancel}>取消</button>}
         <button id="roleApply" className="primary small" type="button" disabled={!draft}

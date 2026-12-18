@@ -22,6 +22,10 @@ dist/
 *.PNG
 *.HEIC
 
+# 主畫面圖示隨網頁發佈
+!/public/tally-192.png
+!/public/tally-512.png
+
 # 照片的像素資料（測試用，內容就是照片）；說明檔保留
 tests/photos/*
 !tests/photos/README.md

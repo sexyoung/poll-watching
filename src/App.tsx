@@ -287,7 +287,7 @@ export function App() {
         columnName={columnName} cornerCount={corners.length} view={sheetView} onCardInfo={cardInfo} />
 
       <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <RolePanel open={roleOpen} role={role} onPick={pickRole} onCancel={roleCancelable ? () => setRoleOpen(false) : undefined} />
+      <RolePanel open={roleOpen} cameraOn={!!source} role={role} onPick={pickRole} onCancel={roleCancelable ? () => setRoleOpen(false) : undefined} />
     </main>
   )
 }

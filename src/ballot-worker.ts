@@ -32,6 +32,11 @@ async function loadModel(file: string) {
   return new Uint8Array(await response.arrayBuffer())
 }
 const detector = createDetector(loadModel, wasm)
+// A short-lived worker on the setup screen tests the actual ONNX/WASM
+// loader without sending images or warming a live counting session.
+if (self.name === 'offline-check') {
+  void detector.prepare(6).then(() => self.postMessage(true), () => self.postMessage(false))
+}
 let warming = false
 
 interface Request {

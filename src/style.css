@@ -187,6 +187,13 @@ button, label { font: inherit; color: inherit; }
   background: rgba(255,255,255,.12); color: #c3d0c8; vertical-align: 2px; }
 #rolePanel .role-text > span { font-size: 13px; color: #b9cbbf; }
 #rolePanel .note { margin: 0; font-size: 12px; color: #8fa89b; }
+#rolePanel .offline { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+#rolePanel .offline span { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; color: #b9cbbf; }
+#rolePanel .offline[data-status="ready"] b { color: var(--accent); }
+#rolePanel .offline[data-status="error"] b { color: #ffd58e; }
+#rolePanel .offline button { flex: none; min-height: 44px; padding: 6px 10px; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.05); color: var(--accent); }
 #rolePanel .actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 2px; }
 #rolePanel .text { border: 0; background: none; color: #b9cbbf; padding: 9px 12px; cursor: pointer; font-size: 14px; }
 #rolePanel .primary:disabled { background: rgba(255,255,255,.12); color: #8fa89b; cursor: default; }
