@@ -6,7 +6,7 @@ import { thumbOf, type Frame } from '../capture'
 import { THUMB_WIDTH, estimateMotion, locateGlyph, OverlayAnchors } from '../track'
 import type { FreeFrame } from '../recognizer'
 import type { Point, SheetReading } from '../sheet'
-import type { BallotOverlay } from './BallotHud'
+import { drawBallot, type BallotOverlay } from '../ballot-overlay'
 
 export interface Scene {
   ballot: RefObject<BallotOverlay | null>
@@ -156,52 +156,6 @@ export function Stage({ visible, scene, frame, onRoi, onCorners, onTouch }: Stag
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={() => { draft.current = null; drag.current = null; tapStart.current = previousTap.current = null }} />
   )
-}
-
-function drawBallot(ctx: CanvasRenderingContext2D, px: number, overlay: BallotOverlay | null) {
-  // Never leave a frozen result on the next presentation if the camera stalls.
-  if (!overlay || performance.now() - overlay.captured > 200) return
-  const { bounds, candidate, width, height } = overlay
-  const sx = ctx.canvas.width / width, sy = ctx.canvas.height / height
-  if (Math.abs(sx / sy - 1) > 0.01) return
-  ctx.save()
-  ctx.lineJoin = 'round'
-  const left = bounds.x * sx, top = bounds.y * sy
-  const w = bounds.w * sx, h = bounds.h * sy
-  ctx.beginPath()
-  if (overlay.detection) {
-    const [first, ...others] = overlay.detection.corners
-    ctx.moveTo(first.x*sx, first.y*sy)
-    for (const point of others) ctx.lineTo(point.x*sx, point.y*sy)
-    ctx.closePath()
-  } else ctx.rect(left, top, w, h)
-  ctx.strokeStyle = 'rgba(0,20,18,.72)'
-  ctx.lineWidth = (candidate ? 4 : 3) * px
-  ctx.stroke()
-  ctx.strokeStyle = candidate ? '#47ffac' : 'rgba(255,255,255,.9)'
-  ctx.lineWidth = (candidate ? 2.5 : 1.5) * px
-  ctx.stroke()
-  if (candidate) {
-    const x = left + w / 2
-    const bottom = Math.min(top + h, ctx.canvas.height - 29 * px)
-    const half = candidate >= 10 ? 17 : 11
-    const margin = (half + 1) * px
-    ctx.translate(Math.max(margin, Math.min(ctx.canvas.width - margin, x)), bottom + 15 * px)
-    ctx.scale(px, px)
-    ctx.fillStyle = '#47ffac'
-    ctx.strokeStyle = '#09271f'
-    ctx.lineWidth = 1.5
-    ctx.beginPath()
-    ctx.roundRect(-half, -12, half * 2, 24, 5)
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = '#09271f'
-    ctx.font = 'bold 18px system-ui'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(String(candidate), 0, 0)
-  }
-  ctx.restore()
 }
 
 function drawFree(ctx: CanvasRenderingContext2D, px: number, f: Frame, rect: Rect | null, shown: FreeFrame | null, anchors: OverlayAnchors) {

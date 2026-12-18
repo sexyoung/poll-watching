@@ -2,8 +2,8 @@
 import * as ort from 'onnxruntime-web/wasm'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-const [dir, model = 'public/models/ballot-detector.onnx'] = process.argv.slice(2)
-const labels = readFileSync(new URL('./labels.csv', import.meta.url), 'utf8')
+const [dir, model = 'public/models/ballot-detector.onnx', validation = './labels.csv'] = process.argv.slice(2)
+const labels = readFileSync(new URL(validation, import.meta.url), 'utf8')
   .trim()
   .split(/\r?\n/)
   .slice(1)

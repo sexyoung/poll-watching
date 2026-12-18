@@ -1,7 +1,7 @@
 // Green-channel crops from the stamp band, in paper coordinates. A shared
 // classifier sees neither the candidate index nor the printed portrait.
 export const CELL_SIZE = 20
-export type StampReader = (cells: Uint8Array[], quality: number) => number[] | undefined
+export type StampReader = (cells: Uint8Array[], quality: number, paperWidth?: number) => number[] | undefined
 
 export function stampCells(
   pixels: Uint8Array | Uint8ClampedArray,
@@ -55,8 +55,9 @@ export function alignGrid(
   tall: number,
   count: number,
   sealRight: number,
+  sealedPitch?: number,
 ) {
-  const pitch = tall / 4.9
+  const pitch = sealedPitch ?? tall / 4.9
   const slope = (edge(end - pitch) - edge(origin + pitch)) / (end - origin - 2 * pitch)
   if (!Number.isFinite(slope) || Math.abs(slope) > 0.55) return
   let best = 0
@@ -84,6 +85,9 @@ export function alignGrid(
     for (let p = pitch * 0.83; p <= pitch * 1.14; p += 0.5) {
       for (let first = center - 0.52 * pitch; first < center + 0.52 * pitch; first += 1) {
         if (first < origin + 2.75 * p || first > origin + 4.35 * p) continue
+        // A compressed grid can skip whole columns. Check the last
+        // column against the right margin when both edges are visible.
+        if (sealedPitch && Math.abs(first + (count - .28) * p - end) > pitch * .55) continue
         let score = 0
         for (let j = 0; j < count; j++) {
           const i = Math.round(first + (j - 0.5) * p - start)

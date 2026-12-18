@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>快速亮票實測 | 逐票核對</title>
+<style>
+/* LOCAL_FONTS */
+*{box-sizing:border-box}body{margin:0;background:#f3f4ef;color:#152c2e;font:16px/1.55 system-ui,"PingFang TC","Microsoft JhengHei",TC0,TC1,TC2,TC3,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1110px;margin:auto;padding:28px 22px 50px}header{border-top:4px solid #01715e;padding:16px 0 6px}small,footer,.muted{color:#486363;font-size:14px}h1,h2,th{font-family:"PingFang TC","Microsoft JhengHei",TC0,TC1,TC2,TC3,sans-serif}h1,h2,p{margin:6px 0 12px}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:21px}.panel{margin:14px 0;background:white;border-radius:14px;padding:20px;border:1px solid #d5e1dc}
+.metrics{display:flex;gap:12px;flex-wrap:wrap}.metrics>div{background:#103d3b;color:white;flex:1;padding:14px 20px;border-radius:10px;min-width:145px;font-size:14px}.metrics b{display:block;font-size:28px;color:#90f0cf}.table{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:15px}td,th{padding:9px;border-bottom:1px solid #e1ebe6}th:first-child,td:first-child{text-align:left}thead,tr.on{background:#eff6f3}td b{color:#096555}summary{cursor:pointer}button,select{border:1px solid #b3c9c1;color:#143e38;cursor:pointer;background:#fff;padding:8px 10px;font:inherit;font-size:14px;border-radius:7px;min-height:41px}button.active,button:hover,button[aria-pressed=true]{background:#06665b;color:white}.btn{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px}#list{display:flex;flex-direction:column;gap:5px;overflow:auto;max-height:525px;padding-right:4px}#list button{display:flex;justify-content:space-between;gap:7px;align-items:center;padding:10px 8px;font-size:14px}#list b{min-width:50px;text-align:left}#list em{font-style:normal;margin-left:auto}.time{font-size:13px;color:inherit;opacity:.86}.media{min-width:0}video{display:block;width:100%;height:clamp(235px,37vw,370px);background:#112526;border-radius:8px}
+#readout{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-weight:600}.tag{background:#e6f4eb;padding:4px 10px;border-radius:6px}.ok{color:#06715c}.bad{color:#b34420}.track{height:30px;position:relative;margin:10px 0 6px;background:#e7ece9;cursor:pointer}.track i{position:absolute;top:11px;height:16px}.track .ref{top:1px;height:7px;background:#416fa6}.track .now{width:2px;top:-4px;height:38px;background:#111;z-index:4}#title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:3px;margin-bottom:7px}#compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:4px;margin:12px 0}#compare button{font-size:13px;padding:5px}.alt{border-color:#a4bcaa;background:#eff6f3}.help{font-size:14px;color:#3d5458}.bar{height:5px;margin-top:3px;background:#198372;border-radius:3px}footer{padding:0 3px}
+@media(max-width:740px){main{padding:12px 10px 40px}.panel{padding:12px}.layout{grid-template-columns:1fr;gap:8px}#list{flex-direction:row;max-height:none;padding:0 0 5px}#list button{flex:none;display:grid;gap:0;grid-template-columns:auto auto}#list em{grid-column:1/3;margin:auto}.metrics{gap:6px}.metrics>div{padding:10px;min-width:132px}.metrics b{font-size:22px}th,td{padding:8px 6px}table{font-size:14px}}
+</style>
+<main>
+<header><small>單區六欄黃票　／　Chromium · Web Worker · ONNX Runtime Web</small>
+<h1>快速亮票時，號碼來得及顯示嗎？</h1>
+<p>用現行網頁程式原速播放兩支影片的三段畫面，共 225 秒。以下快速亮票指目視紀錄中持續 0.5 秒以內、可核對號碼的亮票。</p></header>
+<div class="metrics" id="metrics"></div>
+<section class="panel"><h2>01　原速播放與逐票核對</h2>
+<div class="table"><table id="live"><thead><tr><th>影片與開始時間</th><th>解析度</th><th>實收幀數</th><th>每秒處理</th><th>中位數</th><th>第 95 百分位</th><th>判對／可核對</th></tr></thead><tbody></tbody></table></div>
+<p class="help">每幀耗時從擷取 VideoFrame 開始，含傳送、定位、推論、追蹤及預覽判斷，排除各段最初兩秒。實收幀數和每秒處理幀數包含暖機。互動播放只重現已記錄的預覽。</p>
+<div class="btn" id="filters"></div>
+<div class="layout"><div id="list"></div><div class="media">
+<div id="title"></div><video id="player" controls playsinline muted preload="auto"></video>
+<div id="readout"><span id="answer" class="tag"></span><span id="ms"></span></div>
+<div id="track" class="track" title="點擊切換時間"></div>
+<small><span style="color:#416fa6">━ 目視亮票時段</span>　<span class="ok">■ 預覽正確</span>　<span class="bad">■ 預覽錯號</span>　灰色為無預覽</small>
+<div class="btn"><button id="play">從頭重播</button><button id="step">下一幀</button><select id="rate" aria-label="播放速度"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>原速</option></select></div>
+<div id="detail" class="help"></div></div></div>
+<details><summary>計時方式與限制</summary><div id="timing" class="help"></div>
+<p class="help">「穩定」指最終判對，且從該次預覽起沒有再跳到別號。以取樣時間加上處理耗時估算，沒有量螢幕實際亮起的時間。目視時段來自既有標註，fucose0725.mp4 以 0.1 秒為單位，與邊界差幾毫秒的案例需看原片。結算延遲從最後一次偵測到票面算起。預覽與結算分開，曾短暫出現錯號不一定會計成錯票。</p>
+<p class="help">輸入取自原影片，按單區構圖製作每秒 30 幀的無損靜音測試片。第一支只取右側 960 × 720，亮票中心限上方 55%。第二支使用直向全畫面。這裡的短片另經壓縮供回看。僅列有既有目視號碼且完整落在測試片段內的亮票，無法據此估算其他亮票的正確率。</p></details>
+</section>
+<section class="panel"><h2>02　同一批圈選格，分別測試三種方法</h2>
+<p>固定 fucose0725.mp4 原本每秒 10 幀的定位結果。共 3,523 幀取得圈選格，分別按正序與反序各測一輪，影片時間始終往前。時間只含六格處理與 ONNX 推論，與上方整幀耗時分開看。</p>
+<div class="table"><table id="methods"><thead><tr><th>方式</th><th>中位數</th><th>第 95 百分位</th><th>判對</th><th>判錯</th><th>未判</th><th>快速判對</th></tr></thead><tbody></tbody></table></div>
+<p class="help">判號只計保留段 63 次可核對亮票，其中 28 次屬快速亮票。以下可逐票查看各實驗。底色較淺的按鈕表示至少一種實驗改變結論。</p>
+<div id="compare"></div><div id="chosen"></div>
+<details><summary>各方法如何運作</summary>
+<p class="help">品質加權依六格的邊緣清晰度和過曝比例調整當幀分數。背景消除使用先前清晰亮票的印刷內容，排除已判號的欄位。融合只使用同一張票往前 0.25 秒內最多兩幀，對齊後才混合。三種合用同時啟用這些處理。所有實驗共用未改動的權重與原本的結算規則。各方法都沒有使用未來影格或音訊。</p></details>
+</section>
+<footer>實驗結果僅供開發核對，沒有變更計票流程。目視標註未經獨立複驗。硬體、瀏覽器、光線與場景都可能影響延遲和辨識表現，這次未測手機相機。</footer>
+</main>
+<script>
+const run=EMBEDDED_DATA
+const $=id=>document.getElementById(id),vid=$('player'),keys=Object.keys(run.study)
+const label=['現行模型','品質加權','印刷背景消除','多幀融合','三種合用']
+const movie=f=>f==='phone'?'IMG_1684.MOV':'fucose0725.mp4'
+const time=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
+const ms=n=>n==null?'—':Math.round(n)+' ms'
+const rows=Object.values(run.video).flatMap(v=>v.rows)
+const short=r=>r.duration<=.5
+const state=r=>r.timely?'及時判對':r.status==='判對'?'較晚判對':r.status
+const q=run.quick
+$('metrics').innerHTML=[[q.timely+' / '+q.n,'快速亮票時段內穩定判對'],[q.判對+' / '+q.n,'快速亮票結算判對'],[ms(q.preview),'快速票穩定判對中位數'],[ms(q.close),'快速票結算延遲中位數']].map(([v,n])=>'<div><b>'+v+'</b>'+n+'</div>').join('')
+$('live').tBodies[0].innerHTML=Object.values(run.video).map(v=>'<tr><td>'+movie(v.file)+' · '+time(v.start)+'</td><td>'+v.width+' × '+v.height+'</td><td>'+v.frames+' / '+v.totalVideoFrames+'</td><td><b>'+v.fps.toFixed(2)+'</b></td><td>'+v.cost[0]+' ms</td><td>'+v.cost[1]+' ms</td><td>'+v.totals.判對+' / '+v.totals.n+'</td></tr>').join('')
+$('timing').innerHTML=Object.values(run.video).map(v=>'<p>'+movie(v.file)+'　'+time(v.start)+' 起，首幀 '+v.first+' ms。暖機後 '+v.timed+' 幀中，'+v.budget+' 幀超過 33.3 ms。實際跑圈印的 '+v.ink+' 幀，第 95 百分位為 '+v.inkCost[1]+' ms。</p>').join('')
+let current,url
+function sync(){
+ if(!current)return
+ const t=vid.currentTime,r=current,p=r.points.findLast(p=>p[0]<=t)
+ const active=p&&t<=r.points.at(-1)[0]+.04
+ const done=r.closed&&t+r.offset>=r.closed
+ $('answer').textContent=done?'結算　'+(r.predicted?r.predicted+' 號':r.status):active&&p[1]?'預覽　'+p[1]+' 號':'尚無預覽號碼'
+ $('answer').className='tag '+(done||!active||!p[1]?'':p[1]===r.number?'ok':'bad')
+ $('ms').textContent=active?'該幀 '+p[2]+' ms':''
+ if($('now'))$('now').style.left=(100*t/vid.duration)+'%'
+}
+function rail(){
+ const r=current,span=vid.duration
+ if(!isFinite(span))return
+ const bar=(s,e,c)=>'<i style="left:'+100*s/span+'%;width:'+100*(e-s)/span+'%;background:'+c+'"></i>'
+ $('track').innerHTML='<i class="ref" style="left:'+100*(r.start-r.offset)/span+'%;width:'+100*r.duration/span+'%"></i>'+r.points.map(([t,v],i)=>v?bar(t,r.points[i+1]?.[0]??t+.033,v===r.number?'#068567':'#ce5737'):'').join('')+'<i id="now" class="now"></i>'
+ sync()
+}
+function select(r){
+ current=r
+ vid.pause()
+ if(url)URL.revokeObjectURL(url)
+ url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.clip),x=>x.charCodeAt(0))],{type:'video/mp4'}))
+ vid.src=url
+ vid.playbackRate=+$('rate').value
+ $('title').innerHTML='<b>'+movie(r.file)+' #'+r.key+'</b><span>目視 '+r.number+' 號　'+state(r)+'</span>'
+ $('detail').textContent='亮票 '+r.duration.toFixed(2)+' 秒。'+(r.preview==null?'未取得與結算一致的正確預覽。':'首次偵測後 '+ms(r.preview)+' 穩定判對。')+'最後偵測至結算 '+ms(r.close)+'。'+(r.wrongPreview?'曾暫時顯示其他號碼。':'')
+ document.querySelectorAll('#list button').forEach(b=>b.classList.toggle('active',b.dataset.key===r.file+r.key))
+}
+function list(test){
+ const filtered=rows.filter(test)
+ $('list').replaceChildren()
+ for(const r of filtered){
+   const b=document.createElement('button');b.dataset.key=r.file+r.key
+   b.innerHTML='<b>#'+r.key+'</b><span class="time">'+time(r.start)+' · '+r.duration+' s</span><em>'+state(r)+'</em>'
+   b.onclick=()=>select(r);$('list').appendChild(b)
+ }
+ select(filtered[0])
+}
+for(const [title,test] of [['全部',()=>true],['快速亮票',short],['較晚判對',r=>!r.timely&&r.status==='判對'],['未判',r=>r.status==='未判'],['曾暫顯錯號',r=>r.wrongPreview],['IMG_1684',r=>r.file==='phone']]){
+ const b=document.createElement('button');b.textContent=title+' '+rows.filter(test).length;b.onclick=()=>{document.querySelectorAll('#filters button').forEach(e=>e.setAttribute('aria-pressed',e===b));list(test)}
+ $('filters').appendChild(b)
+}
+vid.onloadedmetadata=rail
+vid.onseeked=sync
+vid.ontimeupdate=sync
+vid.onplay=()=>{function paint(){sync();if(!vid.paused)requestAnimationFrame(paint)}paint()}
+$('track').onclick=e=>{if(vid.duration)vid.currentTime=vid.duration*(e.clientX-$('track').getBoundingClientRect().left)/$('track').clientWidth}
+$('rate').onchange=()=>vid.playbackRate=+$('rate').value
+$('play').onclick=()=>{vid.currentTime=0;vid.play()}
+$('step').onclick=()=>{vid.pause();vid.currentTime+=1/30}
+$('filters').firstChild.click()
+$('methods').tBodies[0].innerHTML=keys.map((key,i)=>{
+ const t=run.study[key],a=t.all
+ return '<tr class="'+(i===0?'on':'')+'"><td>'+label[i]+'</td><td>'+t.cost[0].toFixed(3)+' ms<div class="bar" style="width:'+t.cost[0]*350+'%"></div></td><td>'+t.cost[1].toFixed(3)+' ms</td><td>'+a.判對+' / '+a.n+'</td><td>'+(a.判錯||0)+'</td><td>'+a.未判+'</td><td><b>'+t.short.判對+' / '+t.short.n+'</b></td></tr>'
+}).join('')
+run.study.base.rows.forEach((r,j)=>{
+ const b=document.createElement('button'),trials=keys.map(k=>run.study[k].rows[j])
+ b.textContent='#'+r.key
+ if(trials.some(x=>x.predicted!==r.predicted))b.className='alt'
+ b.onclick=()=>{
+   document.querySelectorAll('#compare button').forEach(e=>e.setAttribute('aria-pressed',e===b))
+   $('chosen').innerHTML='<b>#'+r.key+'　'+time(r.start)+'　目視 '+r.number+' 號</b><p>'+trials.map((a,i)=>label[i]+' <b class="'+(a.predicted?a.predicted===a.number?'ok':'bad':'muted')+'">'+(a.predicted?a.predicted+' 號':a.status)+'</b>').join('　 ·　 ')+'</p>'
+ }
+ $('compare').appendChild(b)
+})
+$('compare').querySelector('.alt').click()
+</script></html>

@@ -1,0 +1,505 @@
+{
+  "n01": {
+    "file": "videos/new/Fichiers multiples/IMG_0075.mov",
+    "count": 6,
+    "zone": 0.6,
+    "duration": 11.7,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n02": {
+    "file": "videos/new/Fichiers multiples/IMG_0076.mov",
+    "count": 6,
+    "zone": 0.6,
+    "duration": 20.44,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n03": {
+    "file": "videos/new/Fichiers multiples/IMG_0077.mov",
+    "count": 6,
+    "zone": 0.6,
+    "duration": 42.53,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n04": {
+    "file": "videos/new/Fichiers multiples/IMG_0079.mov",
+    "count": 6,
+    "zone": 0.75,
+    "duration": 43.57,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n05": {
+    "file": "videos/new/anthwawuwu.mp4",
+    "count": 6,
+    "zone": 0.85,
+    "duration": 5240.73,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow",
+    "raisedZone": 0.44,
+    "inspection": "只看手舉展示的六欄黃票。依這支影片的構圖，圈印模型只採用票面中心在畫面上方 44% 內的影格。保留原事件編號，已排除桌面、整理及交接。訓練回放與分段驗證分開列示。"
+  },
+  "n06": {
+    "file": "videos/new/cheerforyou.MOV",
+    "count": 17,
+    "zone": 0.7,
+    "duration": 3005.16,
+    "uncertain": true,
+    "rotate": false,
+    "color": "white"
+  },
+  "n07": {
+    "file": "videos/new/fucose0725.mp4",
+    "count": 14,
+    "zone": 0.8,
+    "duration": 3298.79,
+    "uncertain": true,
+    "rotate": true,
+    "color": "white"
+  },
+  "n08": {
+    "file": "videos/new/hi41032.mov",
+    "count": 3,
+    "zone": 0.72,
+    "duration": 8.77,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n09": {
+    "file": "videos/new/hongleffer.zip/多個檔案/IMG_1695.mov",
+    "count": 6,
+    "zone": 0.85,
+    "duration": 58.14,
+    "uncertain": true,
+    "rotate": false
+  },
+  "n10": {
+    "file": "videos/new/hongleffer.zip/多個檔案/IMG_1697.mov",
+    "count": 3,
+    "zone": 0.82,
+    "duration": 12.07,
+    "uncertain": true,
+    "rotate": false,
+    "color": "pink",
+    "crop": [
+      0,
+      0,
+      430,
+      540
+    ],
+    "station": "左側粉紅票"
+  },
+  "n11": {
+    "file": "videos/new/hongleffer.zip/多個檔案/IMG_1699.mov",
+    "count": 3,
+    "zone": 0.8,
+    "duration": 45.44,
+    "uncertain": true,
+    "rotate": false
+  },
+  "n12": {
+    "file": "videos/new/hongleffer.zip/多個檔案/IMG_1703.mov",
+    "count": 3,
+    "zone": 0.86,
+    "duration": 30.6,
+    "uncertain": true,
+    "rotate": false,
+    "color": "pink",
+    "crop": [
+      0,
+      200,
+      525,
+      550
+    ],
+    "station": "左側粉紅票"
+  },
+  "n13": {
+    "file": "videos/new/imannehsieh.MOV",
+    "count": 6,
+    "zone": 0.8,
+    "duration": 4742.56,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n14": {
+    "file": "videos/new/isru______.MOV",
+    "compareDistant": true,
+    "reviewFile": "isru-review.csv",
+    "count": 6,
+    "zone": 0.5,
+    "duration": 505.02,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n15": {
+    "file": "videos/new/jgc23005.MP4",
+    "count": 6,
+    "zone": 0.66,
+    "duration": 188.4,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n16": {
+    "file": "videos/new/joker_1915.mov",
+    "count": 7,
+    "zone": 0.7,
+    "duration": 887.54,
+    "uncertain": false,
+    "rotate": false,
+    "color": "white"
+  },
+  "n17": {
+    "file": "videos/new/keita12147.mp4",
+    "count": 6,
+    "zone": 0.75,
+    "duration": 31.0,
+    "uncertain": true,
+    "rotate": false
+  },
+  "n18": {
+    "file": "videos/new/liaomencius711.mp4",
+    "count": 2,
+    "zone": 0.7,
+    "duration": 2672.76,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n19": {
+    "file": "videos/new/magkang.MOV",
+    "count": 3,
+    "zone": 0.75,
+    "duration": 3940.45,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n20": {
+    "file": "videos/new/mavissyy.mov",
+    "count": 6,
+    "zone": 0.8,
+    "duration": 4063.73,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow",
+    "inspection": "完整票面可見 6 名候選人。本片以 6 欄重新掃描，部分片段拍到桌牌和待整理的票。"
+  },
+  "n21": {
+    "file": "videos/new/miin0309.MOV",
+    "count": 6,
+    "zone": 0.75,
+    "duration": 4394.52,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n22": {
+    "file": "videos/new/mikeboy125.MOV",
+    "count": 2,
+    "zone": 0.85,
+    "duration": 6562.73,
+    "uncertain": false,
+    "rotate": false,
+    "color": "pink",
+    "inspection": "本輪等距抽看的 12 張代表圖中，10 張以黑板、牆面或地面等背景為主。這次能看清號碼的 2 張，連同先前的 3 張，共有 5 張可核號。"
+  },
+  "n23": {
+    "file": "videos/new/peggyyou0509___.mov",
+    "count": 3,
+    "zone": 0.6,
+    "duration": 5304.07,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n24": {
+    "file": "videos/new/shuang.ma.52-1.mp4",
+    "count": 6,
+    "zone": 0.8,
+    "duration": 2290.22,
+    "uncertain": true,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n25": {
+    "file": "videos/new/shuang.ma.52-2.mp4",
+    "count": 6,
+    "zone": 0.8,
+    "duration": 1548.62,
+    "uncertain": true,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n26": {
+    "file": "videos/new/stv_huan.mov",
+    "count": 6,
+    "zone": 0.9,
+    "duration": 25.07,
+    "uncertain": true,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n27": {
+    "file": "videos/new/weiru_z.mov",
+    "count": 3,
+    "zone": 0.66,
+    "duration": 2774.89,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n28": {
+    "file": "videos/new/z8830600.mp4",
+    "count": 3,
+    "zone": 0.65,
+    "duration": 600.08,
+    "uncertain": false,
+    "rotate": false
+  },
+  "n29": {
+    "file": "videos/new/多個檔案 2/20250726_162543.mp4",
+    "count": 3,
+    "zone": 0.7,
+    "duration": 25.1,
+    "uncertain": true,
+    "rotate": false
+  },
+  "n30": {
+    "file": "videos/new/多個檔案 2/20250726_162822.mp4",
+    "count": 3,
+    "zone": 0.7,
+    "duration": 82.3,
+    "uncertain": true,
+    "rotate": false
+  },
+  "n31": {
+    "file": "videos/new/多個檔案/IMG_4612.MOV",
+    "count": 6,
+    "zone": 0.52,
+    "duration": 3405.58,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "n32": {
+    "file": "videos/new/多個檔案/IMG_4613.MOV",
+    "count": 6,
+    "zone": 0.55,
+    "duration": 991.92,
+    "uncertain": false,
+    "rotate": false,
+    "color": "yellow"
+  },
+  "b01": {
+    "file": "videos/261128_第1671開票所外監畫面/公投開票_1.mp4",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 1978.017708,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b02": {
+    "file": "videos/261128_第1671開票所外監畫面/公投開票_2.MOV",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 317.238333,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b03": {
+    "file": "videos/261128_第1671開票所外監畫面/市長開票.mov",
+    "count": 3,
+    "zone": 0.58,
+    "duration": 2167.165,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b04": {
+    "file": "videos/261128_第1671開票所外監畫面/桌子擋住整票.MOV",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 49.738333,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b05": {
+    "file": "videos/261128_第1671開票所外監畫面/解釋投錯箱+整票.mov",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 44.252542,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b06": {
+    "file": "videos/261128_第1671開票所外監畫面/解釋撿到一張.MOV",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 52.99,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b07": {
+    "file": "videos/261128_第1671開票所外監畫面/議員開票.mov",
+    "count": 5,
+    "zone": 1,
+    "duration": 776.026958,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b08": {
+    "file": "videos/261128_第1671開票所外監畫面/里長開票.mov",
+    "count": 1,
+    "zone": 0.8,
+    "duration": 247.580667,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b09": {
+    "file": "videos/DJI_20261128161710_0001_D.MP4",
+    "count": 6,
+    "zone": 0.5,
+    "duration": 1754.819733,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b10": {
+    "file": "videos/IMG_0008.MOV",
+    "count": 14,
+    "zone": 1,
+    "duration": 1120.39,
+    "control": false,
+    "uncertain": false,
+    "color": "white",
+    "crop": [
+      600,
+      0,
+      1320,
+      650
+    ],
+    "station": "右側白票",
+    "gridOnly": true
+  },
+  "b11": {
+    "file": "videos/IMG_0009.MOV",
+    "count": 6,
+    "zone": 0.5,
+    "duration": 1095.435,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b12": {
+    "file": "videos/IMG_0010.MOV",
+    "count": 6,
+    "zone": 0.5,
+    "duration": 205.948333,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b13": {
+    "file": "videos/IMG_0011.MOV",
+    "count": 6,
+    "zone": 0.5,
+    "duration": 716.5,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b14": {
+    "file": "videos/IMG_0012 2.MOV",
+    "count": 2,
+    "zone": 0.8,
+    "duration": 1329.375,
+    "control": true,
+    "uncertain": false,
+    "color": null
+  },
+  "b15": {
+    "file": "videos/IMG_1684.MOV",
+    "count": 6,
+    "zone": 1,
+    "duration": 258.66,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b16": {
+    "file": "videos/IMG_1685.MOV",
+    "count": 6,
+    "zone": 1,
+    "duration": 273.23,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b17": {
+    "file": "videos/IMG_1686.MOV",
+    "count": 14,
+    "zone": 1,
+    "duration": 67.925,
+    "control": false,
+    "uncertain": true,
+    "color": null
+  },
+  "b18": {
+    "file": "videos/IMG_1688.MOV",
+    "count": 6,
+    "zone": 1,
+    "duration": 266.391667,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b19": {
+    "file": "videos/IMG_1689.MOV",
+    "count": 6,
+    "zone": 1,
+    "duration": 86.041667,
+    "control": false,
+    "uncertain": false,
+    "color": null
+  },
+  "b20": {
+    "file": "videos/IMG_1696.MOV",
+    "count": 14,
+    "zone": 1,
+    "duration": 56.488333,
+    "control": false,
+    "uncertain": true,
+    "color": null
+  },
+  "b21": {
+    "file": "videos/IMG_1697.MOV",
+    "count": 14,
+    "zone": 1,
+    "duration": 425.1,
+    "control": false,
+    "uncertain": true,
+    "color": null
+  },
+  "b22": {
+    "file": "videos/IMG_2488.MOV",
+    "count": 2,
+    "zone": 0.48,
+    "duration": 4984.498333,
+    "control": false,
+    "uncertain": false,
+    "color": "yellow",
+    "inspection": "程式曾把後方黃色記票紙當成選票。你指定的 00:52:00 至 01:17:20 共抽核 9 張，另有 1 張來自較早時段。"
+  }
+}

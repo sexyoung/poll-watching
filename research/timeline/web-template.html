@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>亮票網頁實測與逐票核對</title>
+<style>
+@font-face{font-family:TC;src:local("PingFang TC"),local("Microsoft JhengHei"),local("Noto Sans CJK TC"),url("ballot-media/tc.woff2") format("woff2");font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#192e34;line-height:1.6;font:16px/1.6 system-ui,TC,sans-serif;font-variant-numeric:tabular-nums}button,select,input{font:inherit;color:inherit;background:white;border:1px solid #c9d6d2;border-radius:7px;padding:7px 12px;cursor:pointer}input{cursor:text;min-width:0}button:hover,button:focus-visible,select:hover{border-color:#087560}button:disabled{opacity:.45;cursor:auto}h1,h2,h3,p{margin:0}h2,h3,small{overflow-wrap:anywhere}h1{font-size:clamp(25px,4vw,38px);letter-spacing:.03em}h2{font-size:23px}h3{font-size:18px;font-family:system-ui,TC,sans-serif}a,summary{color:#006755;cursor:pointer}small,.sub{font-size:14px;color:#536970}header{color:white;background:#10373e}.wrap{max-width:1500px;margin:auto;padding:24px 32px}header .sub{color:#a8dfcf;letter-spacing:.1em}header p{font-size:14px;color:#c4ddd9;margin-top:12px}.stats{display:flex;gap:22px 50px;flex-wrap:wrap;margin-top:18px}.stats b{display:block;font-size:26px;line-height:1.2}.stats div{font-size:14px}.panel,aside,details{background:#fff;border:1px solid #d7e0db;border-radius:12px;min-width:0;padding:18px}details{margin-bottom:18px}details p{margin-top:10px}summary{font-weight:650}.layout{display:grid;grid-template-columns:285px minmax(0,1fr);gap:20px;align-items:start}aside{padding:12px;position:sticky;top:10px}aside input{width:100%;margin:10px 0}#films{max-height:73vh;overflow:auto}#films button{display:block;border:0;width:100%;text-align:left;padding:10px;word-break:break-all;border-bottom:1px solid #edf1ee;border-radius:4px}#films button:hover,#films button.selected{background:#e5f5ef;color:#005348}#films button.selected{box-shadow:inset 4px 0 #01886c}#films small{display:block}.panel{padding:20px;margin-bottom:16px}main{min-width:0}.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.space{margin:14px 0}.warn{margin:8px 0;color:#944b13;background:#fff4e4;padding:8px;border-radius:6px;font-size:14px}.summary{display:flex;gap:6px 18px;flex-wrap:wrap;border-block:1px solid #e3e9e6;padding:10px 0;margin:12px 0}.summary b{font-weight:700}#rail{position:relative;height:60px;background:repeating-linear-gradient(90deg,#e2eae6 0 1px,transparent 1px 10%),#f1f5f2;border-bottom:1px solid #bfccc7;cursor:crosshair}#rail i{position:absolute;top:7px;height:46px;pointer-events:none;min-width:2px;background:var(--tag)}.ticks{display:flex;justify-content:space-between;font-size:12px;color:#5b6d70}.pills{display:flex;gap:6px;overflow:auto;padding:7px 1px 12px;scrollbar-color:#91aaa5 transparent}.pills button{min-width:99px;padding:7px 5px;display:grid;gap:1px;font-size:13px;white-space:nowrap;border-top:4px solid var(--tag)}.pills b{font-size:17px}.pills .focused{background:#edf6f3;border-color:var(--tag)}.tag{color:var(--tag);font-weight:650;font-size:14px}.filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.active{background:#0c5d53;color:white;border-color:#0c5d53}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,268px),1fr));gap:12px}.card{text-align:left;padding:12px;display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:0;border-top:3px solid var(--tag)}.card img{display:block;width:100%;height:152px;object-fit:contain;border-radius:5px;background:#152528}.card .play{color:#0b6959;margin-top:auto;font-size:14px;font-weight:640}.card b{font-size:18px}.card .sub{font-size:13px}.card p{font-size:14px}.empty{padding:22px 0;color:#56706e}dialog{width:min(1100px,96vw);max-height:94vh;border:0;border-radius:14px;color:inherit;padding:18px}dialog::backdrop{background:#061923c7}.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.compare img,video{display:block;width:100%;background:#0e232a;height:min(52vh,490px);object-fit:contain;border-radius:8px}.enhanced{filter:grayscale(1) contrast(1.8) brightness(.83)}.compare img{cursor:zoom-in}.compare.zoom{grid-template-columns:1fr}.compare.zoom img{height:72vh;cursor:zoom-out}.compare.zoom video{display:none}.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:13px}.legend span:before{content:'';display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:3px;background:var(--tag)}
+@media(max-width:900px){.wrap{padding:16px}.layout{grid-template-columns:minmax(0,1fr);gap:10px}aside{position:static}#films{display:flex;gap:5px;overflow:auto}#films button{flex:0 0 172px}.panel,details,dialog{padding:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:13px}.stats b{font-size:22px}.compare{grid-template-columns:1fr}.compare img,video{height:29vh}h2{font-size:20px}.ticks{font-size:10px}.filters button{padding:7px}dialog{max-height:95dvh}}
+
+#films .metric{display:block;color:#005f54;font-size:14px;font-weight:660}
+#films .unknown{color:#637073;font-weight:450}
+#track{position:relative;isolation:isolate}
+#leader{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:visible;width:100%;height:100%;display:none}
+#track.linking #leader{display:block}
+#track.linking #rail i:not(.pointed){opacity:.36}
+#rail .pointed{z-index:2;outline:2px solid white;box-shadow:0 0 0 4px var(--tag)}
+.pills{padding-top:30px}.panel .metric{margin-right:18px}
+.pills .pointed{box-shadow:inset 0 0 0 2px var(--tag);background:#f0f9f5}
+#progress{margin-top:14px;font-size:14px;color:#d0ece0}progress{width:100%;height:9px;accent-color:#5de3be;display:block;margin-top:6px}#refresh{color:#10373e;margin-left:8px;padding:1px 8px;font-size:14px}
+@font-face{font-family:TC;src:url("ballot-media/tc-108.woff2") format("woff2");font-display:swap;unicode-range:U+FF1D}
+@font-face{font-family:TC;src:url("ballot-media/tc-117.woff2") format("woff2");font-display:swap;unicode-range:U+FF0F}
+@font-face{font-family:TC;src:url("ballot-media/tc-122.woff2") format("woff2");font-display:swap;unicode-range:U+FF08-FF09}
+@font-face{font-family:TC;src:url("ballot-media/tc-123.woff2") format("woff2");font-display:swap;unicode-range:U+FF0C}
+aside>.line b,#search::placeholder{font-family:TC,system-ui,sans-serif}
+.readers{margin:15px 0;font-size:14px}
+.readers table{border-collapse:collapse;width:100%;margin:7px 0}
+.readers td,.readers th{padding:6px 4px;text-align:right;border-bottom:1px solid #d9e2df}
+.readers th:first-child{text-align:left}
+.readers thead,.readers tbody tr:first-child{background:#eff7f3}
+.readers p{margin:5px 0}
+.readers small{display:block}
+.trial .scroll{overflow-x:auto}.trial .scroll table{min-width:540px}
+.trial tbody tr:last-child{background:#e5f6ef;font-weight:650}
+.trial .caption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.trial .caption b{font-size:17px}
+#stats,#track,.metric,h3,.tag,.card,.filters{font-family:TC,system-ui,sans-serif}
+#stamps{display:flex;align-items:center;gap:6px;overflow:auto;white-space:nowrap;font-size:14px}
+#stamps button{padding:4px 8px;background:#eaf6ef;color:#114b43}
+.readers,.sub{overflow-wrap:anywhere}
+.player{position:relative;min-width:0}
+#outlines{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.compare.zoom .player{display:none}
+#videoMode{font-size:14px;color:#31534c}
+</style></head><body>
+<header><div class="wrap"><div class="sub">正式網頁實測　／　Chromium · 1× 原速</div><h1>亮票時間序與逐票核對</h1><div id="stats" class="stats"></div><p id="explain"></p><div id="progress"></div></div></header>
+<div class="wrap">
+<details><summary>判讀方式、訓練範圍與限制</summary>
+<p>「暫判後未判號」只列出曾顯示號次、放下後卻增加待確認的事件。「片尾結算」表示網頁關閉相機時最後一次取樣的累計多了一筆。報告採用實際增加的欄位，若只有暫判而沒有加票，仍列為未結算。</p>
+<p>IMG_0079、fucose0725 和 shuang.ma.52-2 都分成左側白票與右側黃票獨立測試。IMG_0079 的全畫面、上半部與放大測試供比較，首頁只計入左右兩區的原尺寸裁切結果。點開截圖可查看暫判時間與號次，連續相同的暫判若間隔不足 0.3 秒會合併成一個回放按鈕。每次只處理一區，逐片重新啟動正式版網頁，選擇候選人數。沿用先前可在網頁選到的亮票範圍，其餘用全畫面。網頁自行決定票色、定位、圈印、覆核、畫框和計票。控制片僅量測誤觸發。來源影片無聲播放，部分經相容性轉碼、旋轉、單區裁切或縮至網頁的 1920 像素上限。未模擬實機自動曝光、對焦和溫度。多個獨立瀏覽器共用測試電腦，速度會受負載影響。</p>
+<p>以網頁實際累計變化為準。暫判但未結算的片段另列，沒有加進票數。灰框沒有報號、也沒結算的片段只會出現在全片錄影或參考漏偵。初判無效附上網頁理由，圈選列未見清楚印記等疑點仍須人工覆核。參考無效票來自使用者，不能視為程式判定。所有數字只供檢查辨識效果。</p>
+<p>截圖取自網頁實錄。片段優先讀取 videos 內的原片，依原片時間跳轉。有框線紀錄的場次會同步重現網頁畫出的框線與暫判。舊版可切換至網頁實錄看框線。分區裁切、壓縮檔、來源損毀或瀏覽器不支援的格式使用相容錄影。錄影包含開啟相機、設定和等待，時間與原片不同。</p>
+<p>事件起迄由網頁提示變化估計。灰框到號碼的反應以首次可見辨識提示到第一次顯示最終計入號次計算。啟動以片頭到第一個非準備中提示估計，含操作、載入與第一幀分析。兩者分開計算。牌面進入鏡頭的時間可能更早，未捕捉到號碼的計票不計入速度分布。播放幀數和掉幀是瀏覽器影片統計，模型不一定分析每一幀。</p>
+<p>判對率依每張票的參考號次計算。參考來源會標明使用者或 Codex 的原片核對。另列的複核說明不會自動改寫參考號次或網頁計票。單點參考前後各放寬 0.3 秒。只有一對一時間重疊才能判對或判錯。多對一或一對多另列配對不明。判對率分母含漏偵與未判號。參考含使用者與 Codex 先前核對，非逐片完整真值，部分素材也曾用於規則調整、定位或選模。首頁核號排除對照與已知訓練來源，包含僅用於訓練定位和排除背景的影片。同一支影片分兩區測試時，兩區一併排除。這項比率只代表有標註的樣本。</p>
+<p><a href="ballot-summary.csv" download>各片統計 CSV</a>　<a href="ballot-report.csv" download>逐票明細 CSV</a></p>
+</details>
+<div class="layout"><aside><div class="line"><b>影片清單</b><small id="total"></small></div><small>辨識率＝判對／可核號參考<br>報號率＝有報號／偵測事件</small><input type="search" placeholder="搜尋檔名或編號" aria-label="搜尋影片" id="search"><div id="films"></div></aside>
+<main id="main"></main></div></div>
+<dialog id="detail"><div class="line"><h3 id="title"></h3><button id="close">關閉 ✕</button></div>
+<div id="info"></div><div id="stamps"></div><div class="compare"><img id="large" alt="網頁實錄截圖，點擊放大"><div class="player"><video id="video" playsinline muted controls preload="metadata"></video><canvas id="outlines" hidden></canvas></div></div>
+<div class="line"><span id="videoMode"></span><button id="switchVideo" hidden>切換影片</button></div>
+<div class="line"><div class="filters"><button id="enhance">提高對比</button><button id="play">重播片段</button><button id="whole">整段事件</button></div><div class="filters"><button id="prev">上一張</button><button id="next">下一張</button></div></div>
+<details id="referenceFrame" hidden><summary>原片比對</summary><small>上圖為原色，下圖為同一幀提高局部對比。這兩張圖只用來複核，沒有送進辨識程式。</small><img alt="原片局部放大與黑白對比圖" style="display:block;width:100%;height:auto;margin-top:8px"></details>
+<p id="mediaError" class="warn" hidden>找不到影片或瀏覽器無法解碼。請保留 HTML 同層的 videos 與 ballot-media 資料夾。</p></dialog>
+<script>
+const movies=/*MOVIES*/
+const $=s=>document.querySelector(s)
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function tm(s,precise=true){
+ const n=Math.round(s*(precise?100:1)),t=precise?Math.floor(n/100):n,pad=x=>String(x).padStart(2,'0')
+ return (t>=3600?pad(Math.floor(t/3600))+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)+(precise?'.'+pad(n%100):'')
+}
+const ready=movies.filter(m=>m.events),primary=ready.filter(m=>!m.comparison),bench=primary.filter(m=>!m.control&&!m.trained)
+const sum=(a,k)=>a.reduce((n,m)=>n+(m.stats[k]||0),0),known=sum(bench,'refs'),right=sum(bench,'判對')
+const sources=[...new Set(movies.map(m=>m.file))]
+const count=sources.filter(file=>movies.filter(m=>m.file===file).every(m=>m.events)).length
+const delays=primary.filter(m=>!m.control).flatMap(m=>m.events.map(e=>e.matchDelay).filter(d=>d!=null)).sort((a,b)=>a-b)
+const ms=x=>x==null?'—':x.toLocaleString()+' ms'
+const pct=q=>ms(q===.5&&delays.length&&delays.length%2===0?(delays[delays.length/2-1]+delays[delays.length/2])/2:delays[Math.ceil(q*delays.length)-1])
+const totals=[[count+' / '+sources.length,'已完成影片'],[sum(primary,'detected').toLocaleString(),'網頁結算，含對照'],[right+' / '+known,'可核號參考判對'],[sum(bench,'判錯'),'已知錯號'],[sum(primary,'invalid'),'網頁初判無效']]
+$('#stats').innerHTML=totals.map(([v,t])=>'<div><b>'+v+'</b>'+t+'</div>').join('')
+const partial=ready.filter(m=>m.partial).map(m=>m.name+' 只讀到 '+tm(m.actual)+'，檔頭標示 '+tm(m.duration)+'。')
+const builds=new Set(ready.map(m=>m.build))
+$('#explain').textContent='完成 '+ready.length+' / '+movies.length+' 個單區測試。'+(known?'參考判對率 '+rate(right,known)+'，排除訓練來源與對照。':'')+(delays.length?' 從首次辨識提示到顯示最終號次，中位數 '+pct(.5)+'，P90 '+pct(.9)+'，共 '+delays.length.toLocaleString()+' 筆。':'')+(builds.size>1?' 這輪包含 '+builds.size+' 個網頁版本，各片列出實測版本。部分影片也用於調整演算法。':'')+partial.join(' ')
+function drawProgress(seconds,remaining,more,asof){
+ const time=asof?new Date(asof*1000).toLocaleTimeString('zh-TW',{hour12:false}):''
+ $('#progress').innerHTML='已處理 '+tm(seconds,false)+(remaining?'　各區剩餘片長合計 '+tm(remaining,false):'　所有影片皆已掃描至可讀結尾')+(time?'　更新於 '+time:'')+(more?'<button id="refresh">有 '+more+' 組新結果，重新整理</button>':'')+'<progress aria-label="已處理時長" max="'+(seconds+remaining)+'" value="'+seconds+'"></progress>'
+ if(more)$('#refresh').onclick=()=>location.reload()
+}
+const completed=ready.reduce((s,m)=>s+m.actual,0)
+drawProgress(completed,movies.filter(m=>!m.events).reduce((s,m)=>s+m.duration,0),0)
+const retest=ready.find(m=>m.retesting)
+if(ready.length<movies.length||retest){
+ window.reportProgress=({done,seconds,remaining,asof,retest:run,active:running=[]})=>{
+   if(retest){
+     if(run?.id===retest.id){
+       const remaining=Math.max(0,run.duration-run.seconds)
+       const status=remaining<.1?'整理報告中':Date.now()-run.updated>90000?'最後進度':'原速重測中'
+       const percent=(100*run.seconds/run.duration).toFixed(1)
+       $('#progress').innerHTML=esc(retest.name)+'　'+status+' '+tm(run.seconds,false)+' / '+tm(run.duration,false)+'（'+percent+'%）　剩餘片長 '+tm(remaining,false)+'　掉幀 '+run.dropped+'　下方暫列上次成績<progress aria-label="重測進度" max="'+run.duration+'" value="'+run.seconds+'"></progress>'
+       if(run.totals?.length)$('#progress').insertAdjacentHTML('beforeend','<div>本次網頁累計　'+esc(run.totals.join('　'))+'</div>')
+     }else{
+       $('#progress').innerHTML='<button id="refresh">重測完成，重新整理查看結果</button>'
+       $('#refresh').onclick=()=>location.reload()
+     }
+     return
+   }
+   if(seconds>=completed-1)drawProgress(seconds,remaining,Math.max(0,done-ready.length),asof)
+   for(const sample of running){
+     const m=movies.find(v=>v.id===sample.id)
+     if(!m||m.events)continue
+     m.progress=sample.seconds
+     const state=sample.seconds>=sample.duration-.1?'整理報告中':Date.now()-sample.updated>90000?'最後進度':'原速掃描中'
+     const text=state+' '+tm(sample.seconds,false)+' / '+tm(sample.duration,false)+'（'+(100*sample.seconds/sample.duration).toFixed(1)+'%）'
+     const status=$('#films [data-id="'+m.id+'"] small:last-child')
+     if(status)status.textContent=text
+     m.live='<b>'+esc(m.station)+'</b>　'+text+'　掉幀 '+sample.dropped+
+       '<progress max="'+sample.duration+'" value="'+sample.seconds+'"></progress><small>'+esc(sample.totals.join('　'))+'</small>'
+     const row=$('#live-'+m.id)
+     if(row)row.innerHTML=m.live
+   }
+ }
+ function refreshProgress(){
+   const tag=document.createElement('script')
+   tag.src='ballot-media/web/progress.js?at='+Date.now()
+   tag.onload=tag.onerror=()=>tag.remove()
+   document.body.append(tag)
+ }
+ refreshProgress()
+ setInterval(refreshProgress,retest||movies.length-ready.length<=2?20000:60000)
+}
+const colors={'未結算':'#845e28','初判無效':'#963770','判對':'#057865','判錯':'#c2432c','無效票':'#963770','疑似無效':'#9b5800','印痕待查':'#996511','未判號':'#70615b','未核對':'#2f608f','漏偵':'#b34128','配對不明':'#944519','對照':'#73797a'}
+const risk=e=>['初判無效','疑似無效','印痕待查','無效票'].includes(e.validity)
+const state=e=>e.status==='判錯'?'判錯':risk(e)?e.validity:e.status
+const badge=e=>e.status+(risk(e)&&e.validity!==e.status?' · '+e.validity:'')
+const num=e=>{
+ if(e.missing){
+   if(e.displayed)return '暫判 '+e.displayed+' 號'
+   if(e.nearby)return '隨後暫判 '+e.nearby+' 號'
+   return e.missing==='配對不明'?'無獨立結算':'無對應'
+ }
+ if(e.status==='未結算')return '未結算'
+ if(e.invalid)return '初判無效'
+ if(!e.candidate)return '未判號'
+ return e.status==='對照'?'第 '+e.candidate+' 格':e.candidate+' 號'
+}
+let current,selected,category='重點亮票',active=[],clipEnd=0,clipStart=0
+function rate(n,total){return total?(100*n/total).toFixed(1)+'%':'—'}
+function filmScore(m){
+ if(!m.events)return ''
+ const {refs=0,判對:ok=0,detected=0,number=0}=m.stats
+ const label=m.control?'對照影片 · 不計判對率':refs?
+    '辨識率 '+rate(ok,refs)+' ('+ok+'/'+refs+')'+(m.trained?' · 訓練來源':''):'無參考號碼'
+ return '<span class="metric'+(!refs?' unknown':'')+'">'+label+'</span>'+
+    (!m.control&&detected?'<small>報號率 '+rate(number,detected)+' ('+number+'/'+detected+')</small>':'')
+}
+const series=movies.flatMap(m=>m.comparison
+ ? [m,...movies.filter(v=>v.file===m.file && v!==m)]
+ : movies.some(v=>v.comparison && v.file===m.file)?[]:[m])
+function films(){
+ const q=$('#search').value.toLowerCase()
+ const subset=series.filter(m=>(m.id+' '+m.file+' '+m.name).toLowerCase().includes(q))
+ $('#total').textContent=new Set(subset.map(m=>m.file)).size+' 支'
+ $('#films').innerHTML=subset.map(m=>'<button data-id="'+m.id+'" class="'+(m===current?'selected':'')+'"><small>'+m.id.toUpperCase()+'　'+tm(m.duration,false)+'</small>'+esc(m.name)+'<small>'+(m.events?((m.stats.detected||0)+' 段 · 報號 '+(m.stats.number||0)+(m.partial?' · 解碼不全':'')+(m.stats.判錯?' · 錯 '+m.stats.判錯:'')):m.progress?'掃描至 '+tm(m.progress,false):'等待掃描')+'</small>'+filmScore(m)+'</button>').join('')
+}
+$('#search').oninput=films
+$('#films').onclick=ev=>{const b=ev.target.closest('button');if(b){location.hash=b.dataset.id;if(innerWidth<=900||$('#main').getBoundingClientRect().top<0)$('#main').scrollIntoView()}}
+const media=m=>'ballot-media/web/'+m.id+'/'
+const photo=e=>media(current)+e.shot+'.jpg'
+const recording=m=>media(m)+'preview.mp4'
+const preferSource=m=>m.playback.codec==='h264'||(m.playback.codec==='hevc'&&!!v.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"'))
+function mediaLinks(m){
+ const link=(url,label)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener">'+label+'</a>　'
+ return (m.playback.original?link(m.playback.original,'完整原片'):'')+
+  (m.playback.recording?link(recording(m),'完整網頁實錄'):'')+
+  '<a href="'+media(m)+'web.json" download>提示與票數紀錄</a>'
+}
+function stationPanel(m){
+ const group=series.filter(v=>v.file===m.file)
+ const full=group.find(v=>v.comparison)
+ if(group.length<2)return ''
+ const link=v=>v===m?'<b>'+esc(v.station)+'</b>':'<a href="#'+v.id+'">'+esc(v.station)+'</a>'
+ const score=s=>s.refs?(s.判對||0)+' / '+s.refs:'無號次參考'
+ const result=e=>e.candidate?e.candidate+' 號 · '+e.status:e.status
+ const info=group.map(v=>{
+  if(!v.events)return '<tr><th>'+link(v)+'</th><td colspan="3">處理中</td></tr>'
+  const row=(name,s)=>'<tr><th>'+name+'</th><td>'+score(s)+'</td><td>'+(s.number||0)+'</td><td>'+(s.pending||0)+'</td></tr>'
+  return row(link(v),v.stats)+(v.alternative?row('上方 '+Math.round(100*v.alternative.zone)+'%',v.alternative.stats):'')
+ }).join('')
+ let html='<div class="readers" id="stations"><b>同一原片，分區重播</b>　每次只讀一區，兩區分別計票與核對。'+
+  '<table><thead><tr><th>回放範圍</th><th>判對 / 可核號</th><th>計入號次</th><th>待確認</th></tr></thead><tbody>'+info+'</tbody></table>'+
+  (full?'<small>全畫面和上半部使用右側的參考號次，僅供對照。首頁只採計兩區各自的原尺寸裁切結果。</small>':'')
+ if(!m.crop)return html+'</div>'
+ const [x,y,w,h]=m.crop, refs=m.events.filter(e=>e.ref)
+ if(refs.length&&!m.stats.detected){
+   html+='<p class="warn">網頁未結算任何票。下方 '+refs.length+' 個亮票時間點來自原片抽核，其中 '+(m.stats.refs||0)+' 個可辨號次。漏偵不代表無效票。</p>'
+ }
+ const repeated=m.events.filter(e=>e.reviews?.some(r=>r.reading==='同一次亮票'))
+ if(repeated.length){
+   const jumps=repeated.map(e=>'<button data-j="'+m.events.indexOf(e)+'">'+tm(e.start)+'</button>').join('　')
+   html+='<p class="warn">原片複核發現同一次亮票被拆成多筆紀錄。網頁結算保留原始筆數，不能當作實際票數。點時間查看 '+jumps+'</p>'
+ }
+ if(m.events.some(e=>e.referenceImage)){
+   html+='<small>點開附有「原片比對」的卡片，可同時檢視網頁實錄與原片的圈選列。</small>'
+ }
+ html+='<p>左上角 ('+x+', '+y+')，裁切 '+w+' × '+h+' 像素。'+(m.sourceClip?'　<a href="'+media(m)+'source.mp4" target="_blank" rel="noopener">裁切原片</a>':'')+'</p>'
+ const large=m.enlarged
+ if(large){
+  const s=large.stats, path=media(m)+'double/'
+  html+='<p>另將同一區放大 2 倍重播，計入號次 '+(s.number||0)+' 張，待確認 '+(s.pending||0)+' 張。'+(s.refs?'判對 '+score(s)+'。':'')+
+    '　<a href="'+path+'preview.mp4" target="_blank" rel="noopener">放大版網頁實錄</a>　<a href="'+path+'web.json" download>票數紀錄</a></p>'
+  html+='<details><summary>逐次亮票對照 · '+refs.length+' 個目視時間點</summary><small>點選結果可回看片段。沒有參考號次的時間點只核對是否抓到亮票。尚未結算的暫判不計入票數。</small>'+
+   '<table><thead><tr><th>原片</th><th>參考</th><th>原尺寸</th><th>放大 2 倍</th></tr></thead><tbody>'+refs.map(e=>{
+    const r=e.ref,c=large.clips.find(v=>v.second===r.second)
+    return '<tr><th>'+tm(r.second)+'</th><td>'+(r.label?r.label+' 號':'—')+'</td><td><button data-j="'+m.events.indexOf(e)+'">'+esc(result(e))+'</button></td><td>'+
+      (c?'<a href="'+path+'preview.mp4#t='+c.from+','+c.to+'" target="_blank" rel="noopener">'+esc(result(c))+'</a>':'—')+'</td></tr>'
+   }).join('')+'</tbody></table></details>'
+ }
+ return html+'</div>'
+}
+const summary=m=>[
+ ['結算',m.stats.detected],['報號',m.stats.number],['待確認',m.stats.pending],['初判無效',m.stats.invalid],['判對',m.stats.判對],['判錯',m.stats.判錯],['未核對',m.stats.未核對],['未結算',m.stats.未結算],['漏偵',m.stats.漏偵],['配對不明',m.stats.配對不明]
+].map(([k,v])=>'<span>'+k+' <b>'+(v||0)+'</b></span>').join('')
+function choose(){
+ window.onresize=null
+ const key=location.hash.slice(1)
+ const m=current=series.find(m=>m.id===key)||series.find(m=>m.id===key+'l')||ready[0]||series.find(m=>m.events)||movies[0]
+ category='重點亮票'
+ films()
+ let html='<div class="panel"><h2>'+esc(m.name)+'</h2><small>'+esc(m.file)+'</small>'
+ if(!m.events){
+   const group=series.filter(v=>v.file===m.file)
+   $('#main').innerHTML=html+group.map(v=>'<div class="readers" id="live-'+v.id+'">'+
+     (v.live||esc(v.station)+'　'+v.count+' 欄　'+(v.events?'已完成':'正在準備影片'))+'</div>').join('')+
+     '<small>此處顯示各區的網頁累計。重播完成後可查看逐票截圖與核對結果。</small></div>'
+   return
+ }
+ const ev=m.events
+ html+='<div class="sub">'+[m.station,'自動選色'+(m.locked?' · 鎖定'+esc(m.locked):''),m.count+' 欄',m.zone===1?'全畫面':'上方 '+Math.round(m.zone*100)+'%',m.size.join(' × '),'已讀 '+tm(m.actual)+' / '+tm(m.duration),m.control?'對照影片':m.trained?'訓練來源':''].filter(Boolean).join('　')+'</div>'
+ html+=stationPanel(m)
+ html+='<div class="readers"><b>亮票後顯示最終號次</b>　中位數 '+ms(m.stats.median)+'　P90 '+ms(m.stats.p90)+'　'+m.stats.timed+' 筆，含 '+m.stats.quick+' 筆在 0.5 秒內<br>'+
+ '<small>片頭到首次網頁回應 '+ms(m.startup)+'　播放掉幀 '+m.dropped+' / '+m.frames+'　'+(m.reencoded?'原速轉碼':'原速封裝')+'　'+mediaLinks(m)+'</small>'+
+ '<small>版本 '+esc(m.build)+'　瀏覽器下載的模型 '+esc(m.models.join('、')||'未觀察到 ONNX 下載')+'</small></div>'
+ if(m.before){
+  const a=m.before.stats, b=m.stats
+  const change=m.id==='n07'
+    ? '，本次校正了前 8 分 24 秒的直拍方向，轉向後只看左側白票。'
+    : m.before.count && m.before.count!==m.count
+    ? '，原先設定 '+m.before.count+' 欄，複核票面後改用 '+m.count+' 欄。'
+    : '，兩次使用相同候選人數與亮票區域。'
+  const tint=m.before.locked!==m.locked?'　鎖定票色 '+esc(m.before.locked||'未鎖定')+' → '+esc(m.locked||'未鎖定')+'。':''
+  const score=a.refs?'，可核號判對 '+(a.判對||0)+' → '+(b.判對||0)+' / '+a.refs+'，錯號 '+(a.判錯||0)+' → '+(b.判錯||0)+' 張':''
+  const pending=m.before.previewPending==null?'':'<br>暫判後未判號 '+m.before.previewPending+' → '+ev.filter(previewPending).length+' 筆。兩次重播的事件切分可能不同。'
+  html+='<div class="readers"><b>同一影片重測</b>　計入號次 '+(a.number||0)+' → '+(b.number||0)+' 張，待確認 '+(a.pending||0)+' → '+(b.pending||0)+' 張'+score+'。'+tint+pending+'<br><small>前次 '+esc(m.before.build)+change+'只採計本次網頁結算。</small></div>'
+  if(m.before.extraAtEnd)html+='<p class="readers">前次網頁在片尾已將「'+esc(m.before.extraAtEnd)+'」加 1，舊報告漏列了這一筆。上方保留舊報告的原始數字，這項差異來自報告的修正。</p>'
+  if(m.before.replay?.length){
+   const id=i=>'#'+String(i+1).padStart(3,'0')
+   const link=j=>'<button data-j="'+j+'">'+id(j)+'　'+esc(num(ev[j]))+'</button>'
+   html+='<details class="readers"><summary>前次未判號或未結算的片段對照 · '+m.before.replay.length+' 筆</summary>'+
+    '<small>依原片時間比對，兩段重疊至少達較短一段的一半才列出。點本次編號查看截圖與實錄。拆段、合併的紀錄無法逐張核對。</small>'+
+    m.before.replay.map(r=>'<p>前次 '+id(r.index)+'　'+tm(r.start)+' – '+tm(r.end)+'　'+
+      (r.previews.length?'曾暫判 '+r.previews.join('、')+' 號，':'')+esc(r.status)+
+      '<br>本次 '+r.hits.map(link).join('　')+'　<b>'+esc(r.result)+'</b></p>').join('')+'</details>'
+  }
+  if(m.id==='n03')html+='<p><b>Codex 逐張複核</b>　11 張圈印依序在第 5、3、3、5、5、5、5、5、5、5、5 欄。38 秒是交接，沒有額外亮票。原版把黑板的黃色日期字卡與裝飾誤當選票。新版用這支片的背景訓練定位，這裡屬於訓練片回測。　<a href="'+media(m)+'original.mp4" target="_blank" rel="noopener">原版網頁實錄</a></p>'
+ }
+ if(m.id==='b10')html+='<div class="readers"><b>右側白票 · 原版網頁對照試驗</b>　05:13–05:36<br>原版在 12.607 秒鎖定黃票，當時牆上只有記票表。第二次從頭回放，05:15.246 點擊「重新偵測票色」後鎖定白票，接著計入 12、7、1 號，第 4 張仍待確認。這個手動試驗獨立列出，不計入主表。<br><a href="ballot-media/web/compare/continuous.mp4" target="_blank" rel="noopener">原版連續辨識</a>　<a href="ballot-media/web/compare/with-reset.mp4" target="_blank" rel="noopener">原版重新偵測票色</a></div>'
+ const tail=ev.find(e=>e.endTally)
+ if(tail)html+='<p class="readers"><b>片尾結算</b>　'+tm(tail.settled)+'　網頁最後一次取樣時，'+(tail.candidate?tail.candidate+' 號增加 1 票':tail.invalid?'初判無效增加 1 張':'待確認增加 1 張')+'。這次已計入，實錄可能在累計更新前結束。</p>'
+ if(m.reviews?.length)html+='<details class="readers"><summary>Codex 原片複核 · '+m.reviews.length+' 個時間點</summary><small>以下是另外檢視原片的結果，不改動網頁計票。時間按鈕可開啟對應網頁實錄。</small>'+m.reviews.map(r=>'<p>'+(r.index==null?tm(r.t):'<button data-j="'+r.index+'">'+tm(r.t)+'</button>')+'　<b>'+esc(r.reading)+'</b>　'+esc(r.evidence)+'</p>').join('')+'</details>'
+ if(m.stats.merged)html+='<p class="warn">有 '+m.stats.merged+' 段同時跨過多筆參考，可能把多張票合併。請看「配對不明」及網頁實錄。</p>'
+ if(m.stats.配對不明)html+='<p>「配對不明」表示參考票和網頁結算沒有一對一的關係。小卡列出參考時刻的暫判，或其後 0.3 秒內的提示。綠框可能延續自前一張，這些號次不計入得票或判對數。</p>'
+ if(m.id==='n19')html+='<p>原版有 100 段待確認。複核時間取自原版，重測時同一段有可能被拆分或合併。訓練三欄黃票模型時使用了其中 6 張圈印可辨的票。判對數只核對原有 3 張參考票。</p>'
+ if(m.alternative){
+  const a=m.alternative.stats
+  html+='<div class="readers"><b>另外測試上方 '+Math.round(100*m.alternative.zone)+'% 的亮票區域</b>　同一版本從片頭回放，判對 '+(a.判對||0)+' / '+a.refs+' 張，與參考不符 '+(a.判錯||0)+' 張，待確認 '+(a.pending||0)+' 張。主表保留全畫面的結果。<br><a href="'+media(m)+'zone.mp4" target="_blank" rel="noopener">限區網頁實錄</a>　<a href="'+media(m)+'zone.json" download>限區提示與票數紀錄</a></div>'
+ }
+ if(m.partial)html+='<p class="warn">檔頭標示 '+tm(m.duration)+'，實際可讀 '+tm(m.actual)+'。時間軸只呈現可讀範圍，未讀到的部分不列為漏判。</p>'
+ if(m.warning)html+='<p class="warn">解碼器回報來源異常，部分影格可能受損。</p>'
+ if(m.uncertain||m.control)html+='<p class="warn">'+(m.control?'公投或整理畫面，只檢查誤觸發。':'欄數或票型仍需確認，報號僅供覆核。')+'</p>'
+ html+=filmScore(m)+'<div class="summary">'+summary(m)+'</div><div class="line"><h3>亮票時間序</h3><small>'+(ev.length?'移到小卡查看對應區段，或點時間軸開啟最近的片段':'點時間軸可從指定位置回放')+'</small></div>'
+ html+='<div class="legend">'+Object.keys(colors).filter(k=>ev.some(e=>state(e)===k)).map(k=>'<span style="--tag:'+colors[k]+'">'+k+'</span>').join('')+'</div>'
+ html+='<div id="track"><svg id="leader" aria-hidden="true"><path stroke="white" stroke-width="5" fill="none"/><path stroke="currentColor" stroke-width="2.5" fill="none"/><circle r="5" fill="currentColor" stroke="white" stroke-width="2"/></svg><div id="rail">'+ev.map(e=>'<i style="--tag:'+colors[state(e)]+';left:'+Math.min(99.7,100*e.start/m.actual)+'%;width:'+(100*(e.end-e.start)/m.actual)+'%"></i>').join('')+'</div>'
+ html+='<div class="ticks">'+[0,.25,.5,.75,1].map(n=>'<span>'+tm(n*m.actual,false)+'</span>').join('')+'</div>'
+ html+='<div class="pills" aria-label="亮票事件">'+ev.map((e,j)=>'<button data-j="'+j+'" style="--tag:'+colors[state(e)]+'">'+tm(e.start)+'<b>'+num(e)+'</b><span class="tag">'+badge(e)+'</span></button>').join('')+'</div></div></div>'
+ html+='<div class="line space"><div class="filters" id="tabs"></div><small id="quantity"></small></div><div id="cards" class="cards"></div>'
+ if(!ev.length) html+='<p class="empty">沒有結算事件，仍可能有未抓到的亮票。可直接檢視此片。</p><video controls muted preload="metadata"></video>'
+ $('#main').innerHTML=html
+ if(!ev.length){
+   const player=$('#main video')
+   player.src=preferSource(m)?m.playback.original:recording(m)
+   player.onloadedmetadata=player.onerror=()=>{
+     if((!player.videoWidth||player.error)&&m.playback.recording&&player.getAttribute('src')!==recording(m))player.src=recording(m)
+   }
+ }
+ $('#rail').onclick=e=>{
+   const t=e.offsetX/e.currentTarget.clientWidth*m.actual
+   if(!ev.length){
+     const player=$('#main video')
+     player.currentTime=t+(player.getAttribute('src')===recording(m)?m.recording-m.actual-1:0)
+     player.scrollIntoView({block:'nearest'})
+     player.play().catch(()=>{})
+     return
+   }
+   const distance=a=>Math.max(0,a.start-t,t-a.end)
+   const target=ev.reduce((a,b)=>distance(a)<=distance(b)?a:b)
+   const pill=$('.pills').children[ev.indexOf(target)]
+   $('.focused')?.classList.remove('focused');pill.classList.add('focused')
+   pill.scrollIntoView({block:'nearest',inline:'center'})
+   show(target)
+ }
+ connectTimeline()
+ cards()
+}
+function connectTimeline(){
+ const track=$('#track'),pills=$('.pills'),rail=$('#rail'),line=$('#leader')
+ let pointer=null,focus=null
+ const draw=()=>{
+   const b=pointer||focus
+   track.querySelectorAll('.pointed').forEach(x=>x.classList.remove('pointed'))
+   track.classList.remove('linking')
+   if(!b)return
+   const seg=rail.children[b.dataset.j],r=track.getBoundingClientRect()
+   const box=b.getBoundingClientRect(),target=seg.getBoundingClientRect()
+   if(box.right<=r.left||box.left>=r.right)return
+   seg.classList.add('pointed');b.classList.add('pointed')
+   const x=(Math.max(r.left,box.left)+Math.min(r.right,box.right))/2-r.left
+   const y=box.top-r.top,tx=target.left-r.left+target.width/2,ty=target.bottom-r.top
+   const d='M '+x+' '+y+' V '+(y-9)+' L '+tx+' '+(y-21)+' V '+ty
+   line.querySelectorAll('path').forEach(p=>p.setAttribute('d',d))
+   line.lastElementChild.setAttribute('cx',tx)
+   line.lastElementChild.setAttribute('cy',ty)
+   line.style.color=colors[state(current.events[b.dataset.j])]
+   track.classList.add('linking')
+ }
+ pills.onpointerover=e=>{pointer=e.target.closest('button');draw()}
+ pills.onpointerleave=()=>{pointer=null;draw()}
+ pills.addEventListener('focusin',e=>{focus=e.target.closest('button');focus.scrollIntoView({block:'nearest',inline:'nearest'});draw()})
+ pills.addEventListener('focusout',()=>{focus=null;draw()})
+ pills.onscroll=()=>{pointer=pills.querySelector('button:hover');draw()}
+ window.onresize=draw
+}
+function focus(ev){
+ const top=new Set()
+ for(const test of [e=>e.invalid,e=>e.overlap,e=>e.status==='判錯',e=>e.status==='判對',e=>e.provisional?.length&&!e.candidate]){
+   const f=ev.find(test); if(f)top.add(f)
+ }
+ for(const match of [e=>e.status==='判錯',e=>e.validity==='無效票',e=>risk(e),e=>e.missing,e=>e.ref?.source.startsWith('使用者'),e=>e.status==='判對',e=>e.status==='未判號',e=>e.candidate]){
+   if(top.size>=6)break
+   const e=ev.find(m=>!top.has(m)&&match(m));if(e)top.add(e)
+ }
+ for(const e of ev){if(top.size>=6)break;top.add(e)}
+ return ev.filter(e=>top.has(e))
+}
+function previewPending(e){return e.status==='未判號' && e.provisional?.length>0}
+function prediction(e){
+ if(e.status==='未結算')return '未結算'
+ if(e.invalid)return '初判無效票'
+ if(e.missing||e.status==='對照')return num(e)
+ return e.candidate?'程式判為 '+num(e):'程式未判號'
+}
+function ref(e){
+ const r=e.ref
+ return r ? (r.label==='invalid'?'參考無效票':r.label?'參考 '+r.label+' 號':'參考號碼不明')+' · '+esc(r.source) : e.status==='對照'?'對照畫面':'尚無參考答案'
+}
+function reviewNote(e){
+ return (e.reviews||[]).map(r=>'<div class="readers"><b>Codex 複核　'+esc(r.reading)+'</b>　'+tm(r.t)+'<br>'+esc(r.evidence)+'</div>').join('')
+}
+function cards(){
+ const ev=current.events
+ const filters={'重點亮票':focus(ev),'所有':ev,'Codex 複核':ev.filter(e=>e.reviews?.length),'判對':ev.filter(e=>e.status==='判對'),'判錯':ev.filter(e=>e.status==='判錯'),
+ '初判無效':ev.filter(e=>e.invalid),'參考無效':ev.filter(e=>e.ref?.label==='invalid'),'票效待查':ev.filter(e=>risk(e)&&!e.invalid),
+ '暫判後未判號':ev.filter(previewPending),'片尾結算':ev.filter(e=>e.endTally),
+ '待確認':ev.filter(e=>e.settled!=null&&!e.invalid&&!e.candidate),'未結算':ev.filter(e=>e.status==='未結算'),
+ '暫判與結算不同':ev.filter(e=>e.provisional?.some(n=>n!==e.candidate)),'未核對':ev.filter(e=>e.status==='未核對'),
+ '逾半秒報號':ev.filter(e=>e.matchDelay>500),'疑似合併':ev.filter(e=>e.overlap),
+ '漏偵':ev.filter(e=>e.missing==='漏偵'),'配對不明':ev.filter(e=>e.missing==='配對不明')}
+ $('#tabs').innerHTML=Object.keys(filters).filter(k=>['重點亮票','所有'].includes(k)||filters[k].length).map(k=>'<button data-filter="'+k+'" aria-pressed="'+(k===category)+'" class="'+(k===category?'active':'')+'">'+k+'</button>').join('')
+ active=filters[category]
+ $('#quantity').textContent=active.length+' / '+ev.length+' 筆，含參考漏偵'
+ $('#cards').innerHTML=active.map(e=>{
+  const j=ev.indexOf(e)
+  return '<button class="card" data-j="'+j+'" style="--tag:'+colors[state(e)]+'"><div class="line"><small>#'+(e.original||String(j+1).padStart(3,'0'))+'　'+tm(e.start)+'</small><span class="tag">'+badge(e)+'</span></div><img loading="lazy" src="'+photo(e)+'" alt="第 '+(j+1)+' 筆辨識截圖"><div class="line"><b>'+prediction(e)+'</b><small>'+ref(e)+'</small></div><p>'+esc(e.note)+'</p>'+reviewNote(e)+'<span class="play">▶　截圖與片段　'+(e.to-e.from).toFixed(1)+' 秒'+(e.referenceImage?'　原片比對':'')+'</span></button>'
+ }).join('')
+}
+$('#main').onclick=ev=>{
+ const b=ev.target.closest('button');if(!b)return
+ if(b.dataset.filter){category=b.dataset.filter;cards()}
+ if(b.dataset.j!==undefined)show(current.events[+b.dataset.j])
+}
+const v=$('#video'),modal=$('#detail')
+const canvas=$('#outlines'),ctx=canvas.getContext('2d'),layers=new Map()
+let original=false,loadedMovie,mode='clip',painted,animation
+window.ballotOutlines=(id,layer)=>{
+ layers.set(id,layer)
+ if(current.id===id)paint()
+}
+function loadLayer(m){
+ if(layers.has(m.id))return
+ layers.set(m.id,null)
+ const script=document.createElement('script')
+ script.src=media(m)+'outlines.js'
+ script.onerror=()=>{
+   layers.delete(m.id)
+   if(m===current&&original)$('#videoMode').textContent='原片 · 框線紀錄無法載入，請查看網頁截圖'
+ }
+ document.head.append(script)
+}
+// Replay the actual canvas strokes, including changes of mind and blank
+// frames. Never infer a frame or a label from the settled vote or reference.
+function paint(){
+ const layer=original&&current.playback?.outlines&&layers.get(current.id)
+ if(!layer||!modal.open){canvas.hidden=true;painted=null;return}
+ const t=v.currentTime*1000,frames=layer.frames
+ let left=0,right=frames.length
+ while(left<right){
+   const mid=(left+right)>>1
+   if(frames[mid][0]<=t)left=mid+1
+   else right=mid
+ }
+ const line=frames[left-1]
+ if(line===painted)return
+ painted=line
+ canvas.hidden=!line||line.length===1
+ if(canvas.hidden)return
+ const [w,h]=layer.size
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ ctx.clearRect(0,0,w,h)
+ const px=Math.max(w,h)/750
+ ctx.lineJoin='round'
+ ctx.beginPath()
+ ctx.moveTo(line[2],line[3])
+ for(let i=4;i<=8;i+=2)ctx.lineTo(line[i],line[i+1])
+ ctx.closePath()
+ ctx.strokeStyle='#0e1411'
+ ctx.lineWidth=6*px
+ ctx.stroke()
+ ctx.strokeStyle=line[1]
+ ctx.lineWidth=3*px
+ ctx.stroke()
+ const label=line[10],hint=line[11]
+ if(!label&&!hint)return
+ const xs=[line[2],line[4],line[6],line[8]],ys=[line[3],line[5],line[7],line[9]]
+ const center=(Math.min(...xs)+Math.max(...xs))/2,top=Math.min(...ys),bottom=Math.max(...ys)
+ const stack=((label?30:0)+(hint?26:0)+(label&&hint?4:0))*px
+ const above=hint&&bottom+4*px+stack>h-px&&top>=stack+5*px
+ let y=above?top-4*px-stack:Math.min(h-stack-px,bottom+4*px)
+ function badge(text,font,height,bg,fg){
+   ctx.font='bold '+font*px+'px TC,system-ui,sans-serif'
+   const half=Math.min(w/2-px,ctx.measureText(text).width/2+10*px)
+   const x=Math.min(w-half-px,Math.max(half+px,center))
+   ctx.fillStyle=bg
+   ctx.beginPath()
+   ctx.roundRect(x-half,y,2*half,height*px,7*px)
+   ctx.fill()
+   ctx.strokeStyle='#101911'
+   ctx.lineWidth=2*px
+   ctx.stroke()
+   ctx.fillStyle=fg
+   ctx.textAlign='center'
+   ctx.textBaseline='middle'
+   ctx.fillText(text,x,y+(height/2+1)*px,2*half-10*px)
+   y+=(height+4)*px
+ }
+ if(label)badge(label,label.length<=2?21:15,30,line[1],'#101911')
+ if(hint){
+   const fit=hint==='票面大小合適'
+   badge(hint,13,26,fit?'#1b3732':'#ffe1b3',fit?'#d0ede6':'#482600')
+ }
+}
+function replay(which='clip'){
+ mode=which
+ const e=selected
+ const hint=typeof which==='number'&&e.hints[which]
+ if(hint){
+   clipStart=Math.max(0,hint[original?0:3]-.5)
+   clipEnd=hint[original?1:4]+.5
+ }else if(which==='full'&&e.end>e.start){
+   clipStart=original?e.start:e.fullStart
+   clipEnd=original?e.end:e.fullEnd
+ }else{
+   [clipStart,clipEnd]=original?e.sourceRange:[e.from,e.to]
+ }
+ v.currentTime=clipStart
+ v.play().catch(err=>{if(err.name!=='AbortError'&&!v.error)$('#mediaError').hidden=false})
+}
+function selectVideo(useSource,which='clip'){
+ original=useSource
+ loadedMovie=current
+ const p=current.playback
+ const button=$('#switchVideo')
+ button.hidden=!p.codec||!p.recording
+ button.textContent=original?'看網頁實錄':'看原片'
+ $('#videoMode').textContent=original?(p.outlines?'原片 · 同步顯示網頁框線與暫判':p.recording?'原片 · 切換至網頁實錄可看辨識框':'原片'):'網頁實錄 · 含辨識框與當時計票'
+ $('#mediaError').hidden=true
+ canvas.hidden=true
+ painted=null
+ const source=original?p.original:recording(current)
+ if(v.getAttribute('src')!==source)v.src=source
+ if(original&&p.outlines)loadLayer(current)
+ replay(which)
+}
+$('#switchVideo').onclick=()=>selectVideo(!original,mode)
+function show(e){
+ selected=e
+ const j=current.events.indexOf(e)
+ $('#title').textContent=current.name+'　#'+(e.original||String(j+1).padStart(3,'0'))+'　'+prediction(e)
+ $('#info').innerHTML='<b style="color:'+colors[state(e)]+'">'+badge(e)+'</b>　'+ref(e)+'　票效'+e.validity+'<div class="sub">事件 '+tm(e.start)+' – '+tm(e.end)+(e.interval?'　實測 '+tm(e.interval[0])+' – '+tm(e.interval[1]):'')+'　截圖 '+tm(e.second)+(e.settled!=null?'　結算 '+tm(e.settled):'')+'　'+esc(e.station||'')+'</div>'+esc(e.note)+reviewNote(e)
+ const inspection=$('#referenceFrame')
+ inspection.hidden=!e.referenceImage
+ inspection.open=false
+ if(e.referenceImage){
+   inspection.querySelector('summary').textContent='原片比對　'+tm(e.imageSecond)+'　查看原色與局部對比'
+   inspection.querySelector('img').src=media(current)+e.referenceImage
+ }else inspection.querySelector('img').removeAttribute('src')
+ const hints=e.hints||[]
+ $('#stamps').innerHTML=hints.length?'暫判回放 '+hints.map(([t,_,n],i)=>'<button data-hint="'+i+'">'+tm(t)+' · '+esc(n)+'</button>').join(''):''
+ $('#stamps').onclick=ev=>{
+   const i=ev.target.closest('button')?.dataset.hint
+   if(i===undefined)return
+   replay(+i)
+ }
+ updatePhoto(e)
+ $('.compare').classList.remove('zoom')
+ $('#prev').disabled=j===0;$('#next').disabled=j===current.events.length-1
+ $('#mediaError').hidden=true
+ if(!modal.open)modal.showModal()
+ selectVideo(current===loadedMovie?original:preferSource(current))
+}
+function tick(){
+ paint()
+ if(v.currentTime>=clipEnd&&!v.seeking)v.pause()
+ if(!v.paused)animation=requestAnimationFrame(tick)
+}
+v.onplay=()=>{cancelAnimationFrame(animation);animation=requestAnimationFrame(tick)}
+v.onseeked=v.onpause=paint
+v.onerror=v.onloadedmetadata=()=>{
+ if(!modal.open||loadedMovie!==current||(!v.error&&v.videoWidth))return
+ if(original&&current.playback.recording){
+   selectVideo(false,mode)
+   $('#videoMode').textContent='原片無法播放，已切換至網頁實錄'
+ }else $('#mediaError').hidden=false
+}
+function updatePhoto(e){
+ $('#large').classList.toggle('enhanced',!e.visual&&$('#enhance').classList.contains('active'))
+ $('#large').src=photo(e)
+}
+$('#enhance').onclick=()=>{$('#enhance').classList.toggle('active');updatePhoto(selected)}
+$('#large').onclick=()=>$('.compare').classList.toggle('zoom')
+$('#play').onclick=()=>replay()
+$('#whole').onclick=()=>replay('full')
+$('#close').onclick=()=>modal.close()
+modal.onclose=()=>{v.pause();cancelAnimationFrame(animation);canvas.hidden=true}
+$('#prev').onclick=()=>show(current.events[current.events.indexOf(selected)-1])
+$('#next').onclick=()=>show(current.events[current.events.indexOf(selected)+1])
+window.onhashchange=()=>{modal.close();choose()}
+choose()
+</script></body></html>

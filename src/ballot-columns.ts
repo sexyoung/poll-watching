@@ -22,9 +22,18 @@ export interface ColumnReading {
   confirmation?: { candidate: number; sharp: boolean; hits: number; direct: boolean }
   paper?: PaperMode
   bounds?: Rect
+  // Right edge of the printed commission seal, in camera pixels.
+  sealRight?: number
   present: boolean
-  detection?: { corners: import('./sheet').Quad; confidence: number }
+  detection?: { corners: import('./sheet').Quad; confidence: number; small?: boolean }
+  // undefined keeps the original reader, null means no eligible row in this frame.
+  raisedBox?: Rect
+  distant?: import('./distant-model.ts').RowEvidence | null
+  multiScale?: import('./distant-model.ts').RowEvidence
   stampScores?: number[]
+  face?: import('./ballot-face.ts').Face
+  rings?: number[]
+  ink?: number[]
   match?: Match
 }
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
@@ -39,6 +48,7 @@ export function readColumns(
   guide?: LongPaperGuide,
   classify?: StampReader,
   seals?: PaperSeal[],
+  acceptYellow?: (box: Rect) => boolean,
 ): ColumnReading {
   if (!Number.isInteger(count) || count < 1 || count > MAX_CANDIDATES) return { present: false }
   if (count >= 10 && (!locked || locked === 'white')) {
@@ -65,6 +75,7 @@ export function readColumns(
   let readStamps: (() => number[] | undefined) | undefined
   let match: Match | undefined
   let bounds: Rect | undefined
+  let sealRight: number | undefined
   for (let id = 0; id < regions.length; id++) {
     const { x0, x1, y0, y1, pixels: area } = regions[id]
     if (((y0 + y1) * step) / 2 > height * zoneBottom) continue
@@ -74,6 +85,7 @@ export function readColumns(
     if (area < 140 || bw < 35 || bh < 16 || bw / bh < 1.05 || bw / bh > maxAspect || area < bw * bh * 0.39) continue
     const top: number[] = [],
       spans: number[] = []
+    let rightEdge = x0
     for (let x = x0; x <= x1; x++) {
       let lo = y1 + 1,
         hi = y0 - 1
@@ -83,28 +95,52 @@ export function readColumns(
           hi = y
         }
       top.push(lo * step)
-      if (hi - lo > bh * 0.45) spans.push((hi - lo + 1) * step)
+      if (hi - lo > bh * 0.45) {
+        spans.push((hi - lo + 1) * step)
+        rightEdge = x
+      }
     }
     if (!spans.length) continue
     const tall = median(spans)
-    const pitch = tall / 4.65
-    if (pitch < 13 || (bw * step) / pitch < count * 0.88 || (bw * step) / pitch > count + 6) continue
+    const heightPitch = tall / 4.65
+    const columns = (bw * step) / heightPitch
+    if (heightPitch < 13 || columns < count * .88 || (count !== 6 && columns > count + 6)) continue
     // The red commission seal is a landmark for the left margin.
     const sealX: number[] = []
     for (let y = y0; y <= y1; y++)
-      for (let x = x0; x < x0 + bw * 0.34; x++) {
+      for (let x = x0; x < x0 + bw * .34; x++) {
         const i = 4 * step * (y * width + x)
         if (pixels[i] - pixels[i + 1] > 48 && pixels[i + 1] > 50 && pixels[i + 1] - pixels[i + 2] > 12)
           sealX.push(x * step)
       }
     if (sealX.length < area * 0.007) continue
     const sealCenter = median(sealX)
-    present = true
+    const rightBorder = sealX[Math.floor(sealX.length * .96)]
+    // A narrow strip on the board can touch the bottom of the ballot.
+    // Trim the extension only if the seal corroborates the shorter row.
+    // Never move the left margin when a hand is covering the seal.
+    const origin = x0 * step
+    const faceWidth = (rightEdge - x0) * step
+    const trim = count === 6 && x1 - rightEdge > .08 * bw && faceWidth > 1.5 * tall &&
+      rightBorder - origin > .22 * faceWidth && rightBorder - origin < .29 * faceWidth
+    const end = (trim ? rightEdge : x1) * step
+    const close = count === 6 && end - origin > 224 && x0 > 0 && end < (w - 1) * step
+    const wide = (end - origin + step) / heightPitch > count + 6
+    // A tilted ballot loses apparent height. Estimate pitch along the
+    // printed row instead, only with a plausible seal and both margins.
+    const margin = (rightBorder - origin) / (end - origin)
+    const across = (end - rightBorder) / (count + .72)
+    const sealedPitch = close && margin > .2 && margin < .3 && tall > 3.2 * across && tall < 5.6 * across
+      ? across : undefined
+    if (wide && !sealedPitch) continue
+    const pitch = sealedPitch ?? heightPitch
     // Keep the whole paper visible even before the portraits are in focus.
     const x = Math.max(0, (x0 - 1) * step), y = Math.max(0, (y0 - 1) * step)
-    const paper = { x, y, w: Math.min(width, (x1 + 2) * step) - x, h: Math.min(height, (y1 + 2) * step) - y }
-    const origin = x0 * step,
-      end = x1 * step
+    const paper = { x, y, w: Math.min(width, end + 2 * step) - x, h: Math.min(height, (y1 + 2) * step) - y }
+    // A stack can be larger than the held sheet. Reject it before
+    // selecting a row or running any stamp readers on this component.
+    if (acceptYellow && !acceptYellow(paper)) continue
+    present = true
     function edge(x: number) {
       const k = Math.round((x - origin) / step)
       const group = top.slice(Math.max(0, k - 2), Math.min(top.length, k + 3))
@@ -118,8 +154,25 @@ export function readColumns(
     // be visible when a hand obscures too many portraits for a match.
     function selectPaper(portraits?: { first: number; spacing: number; slope: number }) {
       bounds = paper
+      if (count === 6) sealRight = rightBorder
+      // Reuse the portrait row when a steeply tilted short paper has
+      // no outline. Only sample a full row from this same yellow sheet.
+      if (count === 3 && locked === 'yellow' && y0 > 0 && classify && portraits &&
+          Math.abs(portraits.slope) >= .15 && Math.abs(portraits.slope) < .55) {
+        const { first, spacing, slope } = portraits
+        const x = first + slope * tall * .26
+        readStamps = () => {
+          const scores = classify(stampCells(pixels, width, height, count, x, spacing, tall, slope, -slope, edge, end), 0)
+          if (!scores) return
+          // A tilted projection may drift by a column. Require a strong
+          // CNN response to contradict the independently fitted ring.
+          const best = Math.max(...scores)
+          return best >= .97 || match?.candidate === scores.indexOf(best) + 1 ? scores : undefined
+        }
+        return
+      }
       readStamps = classify && count >= 4 && y0 > 0 ? () => {
-        const grid = alignGrid(gray, edge, origin, end, tall, count, sealX[Math.floor(sealX.length * 0.96)])
+        const grid = alignGrid(gray, edge, origin, end, tall, count, rightBorder, sealedPitch)
         if (!grid) {
           // A fold can erase the upper rules while the faces remain visible.
           // This alternative view is for inference only (below training quality).
@@ -307,12 +360,14 @@ export function readColumns(
       .sort((a, b) => b.score - a.score)
     if (!match || ranked[0].score > match.score) {
       match = { ...ranked[0], scores: candidates, quality: median(sharpness) }
-      selectPaper({ first, spacing, slope })
+      const tilt = count === 3 ? (edge(first + 1.6 * spacing) - edge(first + .4 * spacing)) / (1.2 * spacing) : slope
+      selectPaper({ first, spacing, slope: tilt })
     }
   }
   if (!present && !locked) return readPrintedRow(pixels, width, height, count, zoneBottom, true)
   const stampScores = readStamps?.()
-  return { present, match, bounds, ...(stampScores && { stampScores }), paper: !locked && match ? 'yellow' : undefined }
+  return { present, match, bounds, ...(sealRight !== undefined && { sealRight }),
+    ...(stampScores && { stampScores }), paper: !locked && match ? 'yellow' : undefined }
 }
 
 // This path uses the printed layout regardless of the paper colour. For multiple

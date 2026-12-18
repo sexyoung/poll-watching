@@ -61,10 +61,19 @@ function portraitTops(
   width: number,
   height: number,
   unit: number,
+  excludeRed = false,
+  greenLimit = 160,
 ) {
   const mask = new Uint8Array(width * height)
   for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) mask[y * width + x] = +(data[((top + y) * w + left + x) * 4 + 1] < 160)
+    for (let x = 0; x < width; x++) {
+      const i = ((top + y) * w + left + x) * 4
+      if (data[i + 1] >= greenLimit) continue
+      // A red row on a tally board can mimic evenly spaced portraits after
+      // the paper is lowered. Exclude it when tracking a partial row or looking for faded portraits.
+      if (excludeRed && data[i] > data[i + 1] + 22 && data[i] > data[i + 2] + 16) continue
+      mask[y * width + x] = 1
+    }
   const heads: Point[] = []
   for (const c of components(mask, width, height)) {
     const bw = c.x1 - c.x0 + 1,
@@ -90,7 +99,7 @@ export function stillRaised(data: Pixels, w: number, h: number, bounds: Rect, pi
   const right = Math.min(w, Math.ceil(bounds.x + bounds.w * 1.45))
   const top = Math.max(0, Math.floor(bounds.y - pitch * 2))
   const bottom = Math.min(h, Math.ceil(bounds.y + bounds.h + pitch))
-  const heads = portraitTops(data, w, left, top, right - left, bottom - top, pitch).filter(({ x, y }) => {
+  const heads = portraitTops(data, w, left, top, right - left, bottom - top, pitch, true).filter(({ x, y }) => {
     const v = Math.round(y - pitch * 0.7)
     if (v < 0) return false
     const i = (v * w + Math.round(x)) * 4
@@ -111,6 +120,40 @@ export function stillRaised(data: Pixels, w: number, h: number, bounds: Rect, pi
   return false
 }
 
+// When a thumb covers the last portrait, look for the two distinct printed
+// edges between the last two stamp cells. A lone outer border is insufficient.
+// Sample above the portraits, allowing the paper to curl toward the hand.
+function hasLastDivider(data: Pixels, w: number, h: number, previous: Point, pitch: number, rise: number) {
+  const y = previous.y + rise / 2
+  const mid = previous.x + pitch / 2
+  if (pitch < 10 || y < 1.2 * pitch || y >= h || mid < pitch || mid + pitch >= w) return false
+  // Test pairs in whole pixels. An odd gap has a half-pixel midpoint.
+  const drift = Math.round(0.14 * pitch)
+  for (let gap = Math.round(0.22 * pitch); gap <= Math.round(0.37 * pitch); gap++) {
+    const edge = Math.round(mid - gap / 2)
+    const half = Math.round(gap / 2)
+    for (let offset = -drift; offset <= drift; offset++) {
+      for (let tilt = -7; tilt <= 7; tilt++) {
+        let hits = 0
+        for (let i = 0; i < 12; i++) {
+          const dy = pitch * (0.18 + i * 0.084)
+          const x = edge + offset - Math.round(dy * tilt * 0.06)
+          const p = (Math.round(y - dy) * w + x) * 4
+          const q = p + 4 * gap
+          const center = p + 4 * half
+          const paper = data[center + 1]
+          if (paper < 145 || Math.abs(data[center] - paper) > 28 || Math.abs(data[center + 2] - paper) > 30) continue
+          const left = data[p + 1], right = data[q + 1]
+          if (Math.min(left, right) < 130 || Math.max(left, right) > paper - 5) continue
+          if (data[p - 4 * half + 1] < left + 5 || data[q + 4 * half + 1] < right + 5) continue
+          if (++hits >= 8) return true
+        }
+      }
+    }
+  }
+  return false
+}
+
 // On a distant ballot the digits can be only four pixels tall. Fit the tops
 // of the portraits, which are larger and spaced one column apart.
 function portraits(
@@ -121,6 +164,7 @@ function portraits(
   unit: number,
   count: number,
   reference?: Layout,
+  partialSeal = false,
 ) {
   const expected = unit * (reference?.pitch ?? 1)
   const left = Math.floor(seal.x + unit)
@@ -129,6 +173,24 @@ function portraits(
   const height = Math.min(h - top, Math.ceil(seal.y + unit * (0.8 + count * 0.27)) - top)
   if (width < unit * count * 0.72 || height <= 0) return
   const heads = portraitTops(data, w, left, top, width, height, unit)
+  if (partialSeal) {
+    const row = straightRow(data, w, h, heads, seal, unit, count, true)
+    if (row) return row
+    // In bright light the printed portraits can fade into the paper.
+    // Only retry inside a plausible white strip next to the seal. Both
+    // passes must fit the same grid, and neither changes the stamp pixels.
+    let light = 0
+    for (let i = 0; i < count; i++) {
+      const x = Math.round(seal.x + (i + 2) * unit)
+      if (x >= w) break
+      const p = (seal.y * w + x) * 4
+      const g = data[p + 1]
+      if (g > 180 && Math.abs(data[p] - g) < 28 && Math.abs(data[p + 2] - g) < 30) light++
+    }
+    if (light < count / 2) return
+    const faint = portraitTops(data, w, left, top, width, height, unit, true, 175)
+    return straightRow(data, w, h, faint, seal, unit, count, true)
+  }
   let best: { row: Point[]; complete: boolean } | undefined,
     bestScore = 0
   for (const a of heads) {
@@ -168,8 +230,11 @@ function portraits(
           break
         }
         if (!nearest) {
-          // Without a known layout, require a real last portrait to anchor the right edge.
-          if ((!reference && n === count - 1) || ++skipped > Math.floor(count * 0.2)) break
+          // Without calibration, allow a missing final portrait only if all
+          // earlier portraits and the last divider are visible. The incomplete
+          // row still cannot become a calibration reference.
+          if (!reference && n === count - 1 && (skipped || !hasLastDivider(data, w, h, last, dx, dy))) break
+          if (++skipped > Math.floor(count * 0.2)) break
           row.push({ x: last.x + dx, y: last.y + dy })
         } else {
           score += 1 - error / unit
@@ -182,7 +247,52 @@ function portraits(
       }
     }
   }
-  return best
+  // At low resolution several portrait tops can disappear.
+  return best ?? (unit <= 20 ? straightRow(data, w, h, heads, seal, unit, count, false) : undefined)
+}
+
+// Use the print layout, never the strongest stamp, to establish the column
+// numbers. A distorted seal needs a denser row and cannot teach the guide.
+function straightRow(
+  data: Pixels, w: number, h: number, heads: Point[], seal: Point, unit: number,
+  count: number, partialSeal: boolean,
+) {
+  if (count < 10 || heads.length > (partialSeal ? 6 : 3) * count) return
+  let most = Math.ceil(count * (partialSeal ? 0.75 : 0.62)) - 1
+  let best: Point[] | undefined
+  for (const a of heads) {
+    if (Math.abs(a.x - seal.x - 2 * unit) > unit * 0.6 || Math.abs(a.y - seal.y + unit * 0.5) > unit * 0.83) continue
+    for (const b of heads) {
+      // If a thumb covers the last portrait, use the penultimate portrait
+      // only when the two printed edges of the last divider are visible.
+      for (const end of partialSeal ? [count - 1, count - 2] : [count - 1]) {
+        const dx = (b.x - a.x) / end, dy = (b.y - a.y) / end
+        if (dx < Math.max(12, unit * 0.78) || dx > unit * 1.23 || Math.abs(dy) > dx * 0.27) continue
+        if (Math.abs(a.x - seal.x - 2 * dx) > 0.29 * dx || a.x + dx * (count - 0.6) >= w) continue
+        const row: Point[] = []
+        let matches = 0, consecutive = 0
+        for (let i = 0; i <= count; i++) {
+          const x = a.x + dx * i, y = a.y + dy * i
+          const head = heads.find(p => Math.abs(p.x - x) <= dx * 0.2 && Math.abs(p.y - y) <= dx * 0.24)
+          if (i === count) {
+            // Reject a prefix of a longer row.
+            if (!head && matches > most && (end === count - 1 || hasLastDivider(data, w, h, b, dx, dy))) {
+              most = matches
+              best = row
+            }
+            break
+          }
+          if (!head && ++consecutive > 3) break
+          if (head) {
+            matches++
+            consecutive = 0
+          }
+          row.push({ x, y })
+        }
+      }
+    }
+  }
+  return best && { row: best, complete: false }
 }
 
 // Measure local ink on a small ring above the portrait, relative to the
@@ -255,8 +365,12 @@ function marks(data: Pixels, w: number, h: number, row: Point[], pitch: number) 
 
 // A seal is a scale and position proposal only. Neither reader should
 // count a paper solely because it found a red square.
-export type PaperSeal = { seal: Point; unit: number }
+export type PaperSeal = { seal: Point; unit: number; partial?: boolean }
 export function paperSeals(data: Pixels, w: number, h: number): PaperSeal[] {
+  return sealCandidates(data, w, h, false)
+}
+
+function sealCandidates(data: Pixels, w: number, h: number, faded: boolean): PaperSeal[] {
   const seals: PaperSeal[] = []
   const sw = Math.ceil(w / 2),
     sh = Math.ceil(h / 2)
@@ -266,16 +380,24 @@ export function paperSeals(data: Pixels, w: number, h: number): PaperSeal[] {
       const i = (y * w + x) * 8,
         r = data[i],
         g = data[i + 1]
-      if (r > 115 && r - g > 49 && r - data[i + 2] > 36 && g < 162) mask[y * sw + x] = 1
+      if (r > 115 && r - g > (faded ? 36 : 49) && r - data[i + 2] > (faded ? 22 : 36) && g < (faded ? 191 : 162)) mask[y * sw + x] = 1
     }
   for (const c of components(mask, sw, sh)) {
     const bw = c.x1 - c.x0 + 1,
       bh = c.y1 - c.y0 + 1
+    // A curved sheet can squeeze the seal, or a finger can join its
+    // left side. Its right edge still borders the candidate columns.
+    if (!faded && bh >= 12 && bh <= 46 && bw >= bh * 0.4 && bw <= bh * 2 &&
+        (bw < 12 || bw / bh < 0.68 || bw / bh > 1.38) &&
+        c.pixels >= bw * bh * 0.12 && c.pixels <= bw * bh * 0.81) {
+      seals.push({ seal: { x: 2 * c.x1 + 1 - bh, y: c.y0 + c.y1 }, unit: bh, partial: true })
+      continue
+    }
     if (
-      bw < 12 ||
-      bw > 44 ||
-      bh < 12 ||
-      bh > 46 ||
+      bw < (faded ? 10 : 12) ||
+      bw > (faded ? 20 : 44) ||
+      bh < (faded ? 10 : 12) ||
+      bh > (faded ? 22 : 46) ||
       bw / bh < 0.68 ||
       bw / bh > 1.38 ||
       c.pixels < bw * bh * 0.12 ||
@@ -300,41 +422,48 @@ export function readLongPaper(
   classify?: StampReader,
 ): ColumnReading | undefined {
   const reference = guide?.forCount(count)
-  for (const { seal, unit } of seals) {
-    const fit = portraits(data, w, h, seal, unit, count, reference)
-    if (!fit) continue
-    const { row } = fit
-    const last = row[count - 1]
-    const pitch = (last.x - row[0].x) / (count - 1)
-    const ys = row.map((p) => p.y)
-    const y = Math.max(0, Math.min(...ys) - pitch * 1.65),
-      bottom = Math.min(h, Math.max(...ys) + pitch * 3.1)
-    if ((y + bottom) / 2 > h * zone) continue
-    // Require light, neutral paper between the number and the stamp.
-    let neutral = 0
-    for (const head of row) {
-      const px = Math.round(head.x),
-        py = Math.round(head.y - 0.68 * pitch)
-      if (py < 0 || px >= w) continue
-      const i = 4 * (py * w + px),
-        g = data[i + 1]
-      if (g > 145 && Math.abs(data[i] - g) < 28 && Math.abs(data[i + 2] - g) < 30) neutral++
+  // Always prefer a normal seal. Reuse the first scan for the final
+  // right-edge fallback so it adds no extra full-frame colour pass.
+  for (const pass of ['normal', 'faded', 'partial']) {
+    const faded = pass === 'faded'
+    const candidates = faded ? sealCandidates(data, w, h, true) : seals
+    for (const { seal, unit, partial = false } of candidates) {
+      if (partial !== (pass === 'partial')) continue
+      const fit = portraits(data, w, h, seal, unit, count, faded ? undefined : reference, partial)
+      if (!fit) continue
+      const { row } = fit
+      const last = row[count - 1]
+      const pitch = (last.x - row[0].x) / (count - 1)
+      const ys = row.map((p) => p.y)
+      const y = Math.max(0, Math.min(...ys) - pitch * 1.65),
+        bottom = Math.min(h, Math.max(...ys) + pitch * 3.1)
+      if ((y + bottom) / 2 > h * zone) continue
+      // Require light, neutral paper between the number and the stamp.
+      let neutral = 0
+      for (const head of row) {
+        const px = Math.round(head.x),
+          py = Math.round(head.y - 0.68 * pitch)
+        if (py < 0 || px >= w) continue
+        const i = 4 * (py * w + px),
+          g = data[i + 1]
+        if (g > 145 && Math.abs(data[i] - g) < 28 && Math.abs(data[i + 2] - g) < 30) neutral++
+      }
+      if (neutral < count * 0.75) continue
+      if (fit.complete && !faded) guide?.observe(seal, row, unit)
+      const x = Math.max(0, seal.x - pitch * 1.2)
+      const bounds = { x, y, w: Math.min(w, last.x + pitch * 0.68) - x, h: bottom - y }
+      const scores = marks(data, w, h, row, pitch)
+      const score = Math.max(...scores)
+      const result: ColumnReading = {
+        present: true,
+        bounds,
+        paper: 'white',
+        longPaper: { pitch, complete: fit.complete },
+      }
+      if (classify) result.stampScores = classify(longStampCells(data, w, h, row, pitch), pitch)
+      if (score > 8 && scores.filter((s) => s > 8).length === 1)
+        result.match = { candidate: scores.indexOf(score) + 1, score, scores, quality: 8 }
+      return result
     }
-    if (neutral < count * 0.75) continue
-    if (fit.complete) guide?.observe(seal, row, unit)
-    const x = Math.max(0, seal.x - pitch * 1.2)
-    const bounds = { x, y, w: Math.min(w, last.x + pitch * 0.68) - x, h: bottom - y }
-    const scores = marks(data, w, h, row, pitch)
-    const score = Math.max(...scores)
-    const result: ColumnReading = {
-      present: true,
-      bounds,
-      paper: 'white',
-      longPaper: { pitch, complete: fit.complete },
-    }
-    if (classify) result.stampScores = classify(longStampCells(data, w, h, row, pitch), pitch)
-    if (score > 8 && scores.filter((s) => s > 8).length === 1)
-      result.match = { candidate: scores.indexOf(score) + 1, score, scores, quality: 8 }
-    return result
   }
 }

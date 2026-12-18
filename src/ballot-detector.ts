@@ -1,5 +1,6 @@
+import { pinkRow, pinkScores } from './ballot-pink.ts'
 import { paperSeals, type PaperSeal } from './ballot-long.ts'
-import { proposals, patch, PATCH_WIDTH, PATCH_HEIGHT, type Proposal, type Tint } from './ballot-proposals.ts'
+import { proposals, smallYellowProposals, patch, PATCH_WIDTH, PATCH_HEIGHT, type Proposal, type Tint } from './ballot-proposals.ts'
 import type { ColumnReading, PaperMode } from './ballot-columns.ts'
 import type { Quad } from './sheet'
 import type { StampReader } from './stamp-cells.ts'
@@ -59,37 +60,58 @@ async function createPredictor(model: Uint8Array, wasmUrl?: string) {
   return { release: () => session.release(), predict }
 }
 
-type ModelFile = 'ballot-detector.onnx' | 'ballot-white-v2.onnx'
+type ModelFile = 'ballot-small.onnx' | 'ballot-compact.onnx' | 'ballot-detector.onnx' | 'ballot-white-v2.onnx'
+function compactLayout(count: number, tint: Tint) {
+  return count === 2 || count === 3 || (count >= 4 && count < 10 && tint === 'white')
+}
+
 type Loader = (file: ModelFile) => Promise<Uint8Array>
 
 // Select a model per proposal, including before the first colour lock.
 // A byte array pins a single checkpoint for controlled replay comparisons.
 export function createDetector(model: Loader | Uint8Array, wasmUrl?: string) {
   const sessions = new Map<ModelFile, ReturnType<typeof createPredictor>>()
+  function load(file: ModelFile) {
+    let session = sessions.get(file)
+    if (!session) {
+      session = typeof model === 'function'
+        ? model(file).then(bytes => createPredictor(bytes, wasmUrl))
+        : createPredictor(model, wasmUrl)
+      sessions.set(file, session)
+      session.catch(() => sessions.delete(file))
+    }
+    return session
+  }
+  async function run(file: ModelFile, pixels: Pixels, width: number, height: number, regions: Proposal[]) {
+    if (!regions.length) return
+    return (await load(file)).predict(pixels, width, height, regions)
+  }
   async function predict(pixels: Pixels, width: number, height: number, boxes: Proposal[], count = 0) {
     if (!boxes.length) return
     const groups = new Map<ModelFile, Proposal[]>()
     for (const box of boxes) {
-      const file =
-        typeof model === 'function' && count >= 10 && box.tint === 'white'
-          ? 'ballot-white-v2.onnx'
-          : 'ballot-detector.onnx'
+      let file: ModelFile = 'ballot-detector.onnx'
+      if (typeof model === 'function') {
+        if (count >= 10 && box.tint === 'white') file = 'ballot-white-v2.onnx'
+        else if (compactLayout(count, box.tint)) file = 'ballot-compact.onnx'
+      }
       if (!groups.has(file)) groups.set(file, [])
       groups.get(file)!.push(box)
     }
     let best: Detection | undefined
     for (const [file, regions] of groups) {
-      let session = sessions.get(file)
-      if (!session) {
-        session = createPredictor(typeof model === 'function' ? await model(file) : model, wasmUrl)
-        sessions.set(file, session)
-      }
-      const found = await (await session).predict(pixels, width, height, regions)
+      const found = await run(file, pixels, width, height, regions)
       if (found && (!best || found.confidence > best.confidence)) best = found
     }
     return best
   }
   return {
+    // Filtering empty scenes can otherwise defer WebAssembly startup
+    // until the first short presentation is already in progress.
+    async prepare(count: number) {
+      const file = count >= 10 ? 'ballot-white-v2.onnx' : count <= 3 ? 'ballot-compact.onnx' : 'ballot-detector.onnx'
+      await load(file)
+    },
     async release() {
       for (const session of sessions.values()) await (await session).release()
       sessions.clear()
@@ -102,10 +124,16 @@ export function createDetector(model: Loader | Uint8Array, wasmUrl?: string) {
       locked?: PaperMode,
       count = 0,
       seals?: PaperSeal[],
+      accept?: (box: Proposal) => boolean,
     ) {
       const tint: Tint | undefined =
         locked === 'printed-yellow' ? 'yellow' : locked === 'other' ? undefined : locked
-      return predict(pixels, width, height, proposals(pixels, width, height, zone, tint, count, seals), count)
+      const boxes = proposals(pixels, width, height, zone, tint, count, seals)
+      return predict(pixels, width, height, accept ? boxes.filter(accept) : boxes, count)
+    },
+    small(pixels: Pixels, width: number, height: number, zone: number, accept?: (box: Proposal) => boolean) {
+      const boxes = smallYellowProposals(pixels, width, height, zone)
+      return run('ballot-small.onnx', pixels, width, height, accept ? boxes.filter(accept) : boxes)
     },
     predict,
   }
@@ -113,9 +141,14 @@ export function createDetector(model: Loader | Uint8Array, wasmUrl?: string) {
 
 export type BallotDetector = ReturnType<typeof createDetector>
 
+// Below the usual pitch, a corner error can move a crop to the next
+// candidate. Only retry on rows with an independent seal and portrait fit.
+const OUTLINE_PITCH = 13
+const SMALL_PITCH = 8
+
 // The outline can miss a curled corner by a whole column. Locate the
 // repeated dark portraits independently before sampling the stamp band.
-function portraitGrid(data: Pixels, width: number, height: number, det: Detection, count: number, unit: number) {
+export function portraitGrid(data: Pixels, width: number, height: number, det: Detection, count: number, unit: number, distant = false) {
   const [tl, tr, br, bl] = det.corners
   const left = tl.x * 0.6 + bl.x * 0.4,
     right = tr.x * 0.6 + br.x * 0.4
@@ -152,9 +185,13 @@ function portraitGrid(data: Pixels, width: number, height: number, det: Detectio
     }
   }
   const seal = borders.length >= 5 ? borders.sort((a, b) => a - b)[borders.length >> 1] : undefined
-  let best = 6,
+  const small = !distant && unit < OUTLINE_PITCH
+  if (small && seal === undefined) return
+  const minHits = count - (small || seal === undefined ? 1 : 2)
+  let best = small ? 12 : 6,
     grid
   for (let p = unit * 0.84; p <= unit * 1.32; p += 0.5) {
+    if (p < (distant ? 6 : SMALL_PITCH)) continue
     const d = Math.round(p * 0.32),
       k = Math.round(p * 0.075)
     for (let first = Math.round(left + unit * 1.8); first < left + unit * 4.85; first++) {
@@ -174,9 +211,9 @@ function portraitGrid(data: Pixels, width: number, height: number, det: Detectio
         (seal !== undefined ? 15 * Math.abs((first - seal) / p - 1) : 5 * Math.abs((first - left) / unit - 3.63)) -
         4 * Math.abs((right - last) / unit - 0.72) -
         8 * Math.abs(p / unit - 1)
-      if (hits >= count - (seal === undefined ? 1 : 2) && score > best) {
+      if (hits >= minHits && score > best) {
         best = score
-        grid = { first, p }
+        grid = { first, p, hits }
       }
     }
   }
@@ -206,6 +243,130 @@ function portraitGrid(data: Pixels, width: number, height: number, det: Detectio
     const edge = edges.length >= 3 ? edges.sort((a, b) => a - b)[edges.length >> 1] : top
     centers.push({ x, y: edge + dy * 0.116, slope, shear: dx / dy })
   }
+  return { centers, p, hits: grid.hits, contrast: best, sealed: seal !== undefined }
+}
+
+// On compact papers an error in the left corner can shift all candidates by
+// a full column. Measure pitch from the seal's right border to the paper edge.
+// Both landmarks move together when the left corner is covered by a hand.
+export function compactGrid(data: Pixels, width: number, height: number, box: Proposal, count: number) {
+  const { x, y, w, h, tint } = box
+  const white = tint === 'white'
+  const median = (a: number[]) => a.sort((u, v) => u - v)[a.length >> 1]
+  function paper(px: number, py: number) {
+    if (px < 0 || py < 0 || px >= width || py >= height) return false
+    const i = (py * width + px) * 4, r = data[i], g = data[i + 1], b = data[i + 2]
+    return white ? g >= 166 && Math.abs(r - g) < 28 && Math.abs(b - g) < 30
+      : g >= 120 && g - b > 27 && Math.abs(r - g) < 40
+  }
+  function top(px: number) {
+    const edges = []
+    for (let k = -2; k <= 2; k++) {
+      const u = Math.round(px + k * w * .012)
+      for (let v = y; v < y + h * .52; v++) {
+        if (paper(u, v) && paper(u, v + 2)) {
+          edges.push(v)
+          break
+        }
+      }
+    }
+    return edges.length ? median(edges) : NaN
+  }
+  const slope = (top(x + .85 * w) - top(x + .45 * w)) / (.4 * w)
+  if (!Number.isFinite(slope) || Math.abs(slope) > .52) return
+  const seals = [], ends = []
+  for (let j = 0; j < 20; j++) {
+    const py = Math.round(y + (.25 + .024 * j) * h)
+    for (let u = Math.floor(x + w * .57); u >= x; u--) {
+      const i = (py * width + u) * 4, g = data[i + 1]
+      if (data[i] - g > 49 && g > 45 && (white ? data[i + 2] > g : g - data[i + 2] > 15)) {
+        seals.push(u + slope * (py - y - .48 * h))
+        break
+      }
+    }
+    for (let u = x + w - 1; u >= x + .72 * w; u--) {
+      if (paper(u, py)) {
+        ends.push(u + slope * (py - y - .48 * h))
+        break
+      }
+    }
+  }
+  if (ends.length < 8) return
+  const end = median(ends)
+  const p = seals.length >= 6 ? (end - median(seals)) / (count + .72) : w / (count + 3.35)
+  if (p < 12 || p < .105 * h || p > .3 * h) return
+  const centers = []
+  for (let j = 0; j < count; j++) {
+    const mid = end - (count - j - .3) * p
+    const u = mid + slope * (y + .48 * h - top(mid) - .6 * p)
+    const edge = top(u)
+    if (!Number.isFinite(edge)) return
+    centers.push({ x: u, y: edge + .62 * p, slope, shear: -slope })
+  }
+  // Estimate the printed grid from the ordinals above the photographs.
+  // On curled papers the slope of the top and shear of columns can differ.
+  if (count === 3 && tint === 'yellow' && h >= 55 && seals.length >= 6) {
+    const heightFit = h - Math.min(.2 * h, Math.abs(slope) * w * .5)
+    const signal = new Float32Array(w), face = new Float32Array(w)
+    const left = Math.floor(w * .4)
+    for (let i = left; i < w; i++) {
+      const px = i + x
+      const t = top(px)
+      if (!Number.isFinite(t)) continue
+      const sample = (a: number, b: number) => {
+        let sum = 0
+        const d = Math.round(.28 * p)
+        if (px + d >= width) return 0
+        for (let j = Math.round(t + heightFit * a); j < t + heightFit * b && j < height; j++) {
+          const k = (j * width + px) * 4 + 1
+          // Only a narrow dark stroke flanked by paper supports a digit.
+          // A hand or a paper edge can darken a whole side of the cell.
+          const l = data[k - 4 * d], r = data[k + 4 * d]
+          if (Math.min(l, r) < 120 && Math.abs(l - r) > 62) continue
+          const diff = (l + r) * .5 - data[k]
+          sum += Math.min(100, Math.max(0, diff))
+        }
+        return sum / heightFit
+      }
+      signal[i] = sample(.19, .314) - sample(.12, .17)
+      face[i] = sample(.314, .42)
+    }
+    const profile = new Float32Array(w)
+    for (let i = left; i < w - 1; i++) {
+      const d = Math.max(3, Math.round(.28 * p))
+      const peak = signal[i] + .6 * (signal[i - 1] + signal[i + 1])
+      const support = Math.min(8, Math.max(face[i], face[i - 1], face[i + 1]))
+      profile[i] = peak + .65 * support - .5 * (signal[i - d] + (signal[i + d] || 0))
+    }
+    // Bound the pitch search on close-ups and allocate the row only once.
+    const start = Math.round(centers[0].x - x)
+    const lo = Math.max(left, Math.round(start - p * .86))
+    let best = 10, first = 0, spacing = 0
+    for (let pitch = Math.max(10, Math.round(.8 * p)); pitch <= p * 1.37; pitch += Math.max(1, Math.round(p / 40)) / 2) {
+      const hi = Math.min(w - 2 * pitch - 2, Math.round(start + p * .86))
+      for (let i = lo; i <= hi; i++) {
+        const end = i + 2 * pitch
+        if (end < w * .77) continue
+        const a = profile[i], b = profile[Math.round(i + pitch)], c = profile[end]
+        if (Math.min(a, b, c) < 2.2) continue
+        const score = Math.min(10, a) + Math.min(10, b) + Math.min(10, c) - .5 * Math.abs(pitch - p)
+        if (score > best) {
+          first = i
+          spacing = pitch
+          best = score
+        }
+      }
+    }
+    if (spacing) {
+      const adjusted = [first, Math.round(first + spacing), first + 2 * spacing].map(u => ({
+        x: x + u + slope * spacing * .07,
+        y: top(u + x) + heightFit * .13,
+        slope,
+        shear: -slope,
+      }))
+      if (adjusted.every(c => Number.isFinite(c.y))) return { centers: adjusted, p: spacing }
+    }
+  }
   return { centers, p }
 }
 
@@ -217,8 +378,14 @@ export function detectorCells(data: Pixels, width: number, height: number, det: 
   const meanWidth = (tr.x - tl.x + br.x - bl.x) / 2
   const meanHeight = (bl.y - tl.y + br.y - tr.y) / 2
   const cellHeight = (pitch * meanWidth) / meanHeight
-  if (count < 4 || meanWidth * pitch < 13 || cellHeight < 0.15 || cellHeight > 0.34) return
-  const grid = portraitGrid(data, width, height, det, count, pitch * meanWidth)
+  const compact = compactLayout(count, det.box.tint)
+  const unit = pitch * meanWidth
+  const small = !compact && unit < OUTLINE_PITCH
+  if (count < 2 || unit < (compact ? 12 : SMALL_PITCH) || cellHeight < (compact ? 0.1 : 0.15) || cellHeight > 0.34) return
+  if (small && (det.box.tint !== 'yellow' || count < 4 || count >= 10)) return
+  const grid = compact ? compactGrid(data, width, height, det.box, count)
+    : portraitGrid(data, width, height, det, count, unit)
+  if ((compact || small) && !grid) return
   for (let i = 0; i < count; i++) {
     const cell = new Uint8Array(400)
     const cx = 1 - (count - i - 0.28) * pitch
@@ -240,7 +407,9 @@ export function detectorCells(data: Pixels, width: number, height: number, det: 
         if (px < 0 || px >= width || py < 0 || py >= height) continue
         const p = (py * width + px) * 4,
           g = data[p + 1]
-        if (g > 120 && g - data[p + 2] > 13 && Math.abs(data[p] - g) < 36) paper++
+        if (det.box.tint === 'white'
+          ? g > 145 && Math.abs(data[p] - g) < 35 && Math.abs(data[p + 2] - g) < 35
+          : g > 120 && g - data[p + 2] > 13 && Math.abs(data[p] - g) < 36) paper++
         cell[v * 20 + u] = g
         total += g
         blue += data[p + 2]
@@ -266,6 +435,21 @@ export function frameSeals(pixels: Pixels, width: number, height: number, count:
   return count >= 10 && (!locked || locked === 'white') ? paperSeals(pixels, width, height) : undefined
 }
 
+// A camera moving past chairs or a bright window can produce a steady
+// outline. For two-column ballots check the left side for an official
+// red seal or the pink paper itself before accepting an outline alone.
+function printedFace(data: Pixels, width: number, height: number, box: Proposal) {
+  let red = 0, pink = 0
+  for (let j = 2; j < 18; j++) for (let i = 1; i <= 10; i++) {
+    const x = Math.floor(box.x + i * box.w / 20), y = Math.floor(box.y + j * box.h / 20)
+    if (x < 0 || y < 0 || x >= width || y >= height) continue
+    const k = (y * width + x) * 4, r = data[k], g = data[k + 1], b = data[k + 2]
+    if (r > 125 && r - g > 62 && r - b > 48 && g < 164) red++
+    if (r > 185 && r - g > 25 && b - g > 4 && b > 125) pink++
+  }
+  return box.tint === 'pink' ? pink >= 55 : red >= 5
+}
+
 export async function withDetection(
   detector: BallotDetector,
   reading: ColumnReading,
@@ -277,10 +461,68 @@ export async function withDetection(
   locked: PaperMode | undefined,
   classify?: StampReader,
   seals?: PaperSeal[],
+  smallZone?: number,
+  accept?: (box: Proposal) => boolean,
 ): Promise<ColumnReading> {
-  const det = await detector.detect(pixels, width, height, zone, locked, count, seals)
-  if (!det) return reading
+  let det = await detector.detect(pixels, width, height, zone, locked, count, seals, accept)
+  if (det && !locked && count === 2 && !reading.row && !reading.match &&
+      !printedFace(pixels, width, height, det.box)) det = undefined
+  // A background row must not displace a detected pink ballot.
+  if (locked === 'pink' && count === 2 && reading.bounds && !pinkRow(pixels, width, height, reading.bounds)) {
+    reading = { present: false }
+  }
+  // A printed pink row can be readable even if it is below the ONNX
+  // threshold. Preserve its own coordinates and scores together.
+  if ((count === 2 || count === 3) && (locked ?? reading.paper) === 'pink' &&
+      reading.present && (reading.row || reading.match)) {
+    // Supplement faint two-column rows only after the paper has been locked.
+    if (locked === 'pink' && count === 2 && reading.row && !reading.match && !reading.stampScores) {
+      const scores = pinkScores(pixels, width, height, reading.row)
+      if (scores) return { ...reading, stampScores: scores }
+    }
+    return reading
+  }
+  // The fallback is local to one selected station. Keep existing detections
+  // and scored rows, including before the camera has locked the paper colour.
+  if (!det && smallZone !== undefined && count === 6 && (!locked || locked === 'yellow') &&
+      (!reading.paper || reading.paper === 'yellow') && !reading.match && !reading.stampScores) {
+    const small = await detector.small(pixels, width, height, Math.min(zone, smallZone), accept)
+    if (small) {
+      const { corners, confidence, box } = small
+      const result: ColumnReading = {
+        present: true, paper: 'yellow', bounds: box, detection: { corners, confidence, small: true },
+      }
+      if (classify) {
+        const cells = detectorCells(pixels, width, height, small, count)
+        if (cells) result.stampScores = classify(cells, 0)
+      }
+      return result
+    }
+  }
+  if (!det) {
+    // A strongly tilted yellow ballot can still have a readable portrait
+    // row. Do not let a bare background box start or extend a short vote.
+    if ((count === 2 || count === 3) && !(reading.match && (locked ?? reading.paper) === 'yellow'))
+      return { present: false }
+    return reading
+  }
   const { box, corners, confidence } = det
+  // During a hand-off two white ballots can touch. The merged outline
+  // stretches the stamp cells across two rows. Only a separately located
+  // printed row can supply a number when the outline exceeds one ballot.
+  if (box.tint === 'white' && count >= 4 && count < 10) {
+    const joined = box.w > (count + 3.35) * box.h * .22
+    if (reading.row && reading.present && (joined || reading.match)) return reading
+    if (joined) return { present: false }
+  }
+  if (compactLayout(count, box.tint)) {
+    const result: ColumnReading = { present: true, paper: box.tint, bounds: box, detection: { corners, confidence } }
+    if (classify && box.tint !== 'pink') {
+      const cells = detectorCells(pixels, width, height, det, count)
+      if (cells) result.stampScores = classify(cells, 0, box.w)
+    }
+    return result
+  }
   // Never combine the location from one paper with a different paper's scores.
   if (reading.present && reading.bounds) {
     const a = reading.bounds

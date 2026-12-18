@@ -1,0 +1,54 @@
+id,split,feature,roi,note
+V1,train,circle,,圈選格
+V2,train,circle,,號次附近
+V3,train,circle,,欄內其他位置
+V4,train,circle,,欄內其他位置
+V5,train,circle,,同欄跨橫線
+V6,train,circle,,同欄跨橫線
+V7,test,circle,,同欄下方
+V8,train,circle,,上邊緣
+V9,train,circle,,左邊緣
+V10,train,circle,,右邊緣
+V11,train,circle,,下邊緣
+V12,train,circle,,欄間偏側
+V13,train,circle,,欄間偏側
+V14,train,circle,,欄間偏側
+V15,train,circle,,欄間偏側
+V16,train,circle,,偏側小印
+V17,train,circle,,邊緣小印
+V18,test,circle,,同欄多印
+V19,train,circle,0 0 40 40,同欄多印取上方一印
+V20,train,circle,,同欄多印
+V21,train,circle,0 100 43 140,取欄內圈印
+V22,review,reflection,,反印需比較兩處印痕
+V23,train,circle,,部分印
+V24,train,circle,,部分印
+V25,train,circle,,部分印
+V26,train,circle,,重疊印
+V27,test,circle,,重疊印
+V28,train,circle,0 0 36 36,取圈印不含雜點
+I1,review,source,,選票來源需人工查核
+I2,train,empty,,空格取自影片未圈選欄
+I3,train,multiple,0 0 40 40,不同欄各一印
+I4,test,multiple,0 0 40 40,不同欄位置不同
+I5,test,multiple,0 90 40 140,不同欄位置不同
+I6,review,boundary,,欄間歸屬需整票定位
+I7,train,symbol,0 0 40 40,取塗改印
+I8,train,symbol,,塗改印
+I9,train,symbol,,文字
+I10,test,symbol,,文字與圈印
+I11,train,symbol,,方形章
+I12,test,symbol,,方形章與圈印
+I13,train,dense,,指印外觀
+I14,test,dense,,指印外觀
+I15,train,dense,,指印外觀
+I16,test,dense,45 0 90 45,取指印
+I17,train,dense,15 95 69 143,取指印
+I18,train,dense,,指印與圈印
+I19,train,symbol,40 0 90 40,取文字
+I20,train,symbol,,勾號
+I21,test,symbol,48 30 87 60,取勾號
+I22,review,tear,,缺角需看完整外緣
+I23,review,contamination,,大片污損需看整票
+I24,train,symbol,,不同形狀印記
+I25,review,identity,,需核對其他資訊

@@ -1,0 +1,10 @@
+import { chromium } from 'playwright'
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+await page.goto('file:///workspaces/poll-watching/ballot-report.html#n04r')
+await page.waitForTimeout(1500)
+const text = await page.evaluate(() => document.body.innerText)
+const i = text.indexOf('#003')
+console.log(text.slice(Math.max(0, i - 300), i + 500))
+await page.screenshot({ path: process.argv[2], fullPage: false })
+await browser.close()

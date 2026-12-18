@@ -1,0 +1,75 @@
+{
+  "1688": {
+    "empty": {
+      "n": 40,
+      "matched": 4,
+      "unclear": 36,
+      "unmarked": 4
+    },
+    "one": {
+      "n": 40,
+      "matched": 40,
+      "unclear": 40
+    },
+    "same": {
+      "n": 40,
+      "matched": 40,
+      "unclear": 40
+    },
+    "multiple": {
+      "n": 40,
+      "matched": 9,
+      "unclear": 31,
+      "multiple": 9
+    },
+    "symbol": {
+      "n": 40,
+      "matched": 1,
+      "unclear": 39,
+      "symbol": 1
+    },
+    "dense": {
+      "n": 40,
+      "matched": 30,
+      "dense": 30,
+      "unclear": 10
+    }
+  },
+  "0008": {
+    "empty": {
+      "n": 40,
+      "matched": 32,
+      "unclear": 8,
+      "unmarked": 32
+    },
+    "one": {
+      "n": 40,
+      "matched": 40,
+      "unclear": 40
+    },
+    "same": {
+      "n": 40,
+      "matched": 37,
+      "unclear": 37,
+      "symbol": 3
+    },
+    "multiple": {
+      "n": 40,
+      "matched": 33,
+      "unclear": 7,
+      "multiple": 33
+    },
+    "symbol": {
+      "n": 40,
+      "matched": 7,
+      "unclear": 33,
+      "symbol": 7
+    },
+    "dense": {
+      "n": 40,
+      "matched": 37,
+      "dense": 37,
+      "unclear": 3
+    }
+  }
+}

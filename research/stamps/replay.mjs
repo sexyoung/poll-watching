@@ -4,13 +4,19 @@ import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { classifyStamps } from '../../src/stamp-model.ts'
 import { BallotSession } from '../../src/ballot-session.ts'
+import { createInkReader } from '../../src/ballot-ink.ts'
 import { CELL_SIZE } from '../../src/stamp-cells.ts'
 const {
   positionals: [trace, samples],
   values,
 } = parseArgs({
   allowPositionals: true,
-  options: { 'cnn-only': { type: 'boolean' }, detector: { type: 'boolean' }, preview: { type: 'boolean' } },
+  options: {
+    'cnn-only': { type: 'boolean' },
+    detector: { type: 'boolean' },
+    preview: { type: 'boolean' },
+    review: { type: 'boolean' },
+  },
 })
 const lines = (path) => readFileSync(path, 'utf8').trim().split('\n')
 const [header, ...rows] = lines(samples)
@@ -23,11 +29,16 @@ const frames = new Map(
 )
 for (const reading of frames.values()) {
   delete reading.stampScores
+  delete reading.ink
   if (values['cnn-only']) {
     delete reading.match
     delete reading.confirmation
   }
 }
+const ink = values.review
+  ? await createInkReader(readFileSync(new URL('../../public/models/ballot-ink.onnx', import.meta.url)))
+  : undefined
+let inkMs = 0
 let ms = 0,
   scored = 0
 for (const line of rows) {
@@ -40,8 +51,14 @@ for (const line of rows) {
   const start = performance.now()
   r.stampScores = classifyStamps(cells)
   ms += performance.now() - start
+  if (ink) {
+    const startInk = performance.now()
+    r.ink = await ink.predict(cells)
+    inkMs += performance.now() - startInk
+  }
   scored++
 }
+await ink?.release()
 const session = new BallotSession(count, values.detector)
 const events = []
 // Record changes to the visible number, including when it disappears.
@@ -62,4 +79,15 @@ for (const [index, r] of frames) {
 }
 const last = session.finish()
 if (last) events.push(last)
-console.log(JSON.stringify({ video, scored, ms, events, previews, counts: session.counts, unresolved: session.unresolved }))
+console.log(
+  JSON.stringify({
+    video,
+    scored,
+    ms,
+    inkMs: ink ? inkMs : undefined,
+    events,
+    previews,
+    counts: session.counts,
+    unresolved: session.unresolved,
+  }),
+)

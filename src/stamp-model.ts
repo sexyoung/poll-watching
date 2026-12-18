@@ -1,9 +1,25 @@
 // CPU inference for StampNet. Kernels use PyTorch's [out, in, y, x] order.
 import weights from './stamp-model.json' with { type: 'json' }
+import two from './stamp-two.json' with { type: 'json' }
+import compact from './stamp-compact.json' with { type: 'json' }
 import { CELL_SIZE } from './stamp-cells.ts'
 
-const [kernel1, bias1, kernel2, bias2, output, bias] = weights
 export function classifyStamps(cells: Uint8Array[]): number[] {
+  return classify(cells, weights)
+}
+
+export function classifyTwoYellow(cells: Uint8Array[]): number[] {
+  if (cells.length !== 2) throw new RangeError('Expected a two-column paper')
+  return classify(cells, two)
+}
+
+export function classifyThreeYellow(cells: Uint8Array[]): number[] {
+  if (cells.length !== 3) throw new RangeError('Expected a three-column paper')
+  return classify(cells, compact)
+}
+
+function classify(cells: Uint8Array[], model: number[][]): number[] {
+  const [kernel1, bias1, kernel2, bias2, output, bias] = model
   const input = new Float32Array(CELL_SIZE ** 2)
   const features = new Float32Array(6 * 64)
   return cells.map((cell) => {

@@ -1,0 +1,126 @@
+{
+  "realConfusion": [
+    [
+      6589,
+      468,
+      31,
+      21
+    ],
+    [
+      105,
+      1296,
+      3,
+      149
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "classes": [
+    "empty",
+    "circle",
+    "symbol",
+    "dense"
+  ],
+  "train": [
+    17560,
+    15278,
+    6500,
+    6500
+  ],
+  "realTrain": 16096,
+  "realTest": 8662,
+  "test": [
+    [
+      6589,
+      468,
+      31,
+      21
+    ],
+    [
+      130,
+      2130,
+      294,
+      199
+    ],
+    [
+      43,
+      454,
+      600,
+      103
+    ],
+    [
+      4,
+      74,
+      7,
+      1115
+    ]
+  ],
+  "sources": {
+    "train": [
+      "0011",
+      "1685"
+    ],
+    "test": [
+      "0010",
+      "1684"
+    ]
+  },
+  "templates": {
+    "V1": "train",
+    "V2": "train",
+    "V3": "train",
+    "V4": "train",
+    "V5": "train",
+    "V6": "train",
+    "V7": "test",
+    "V8": "train",
+    "V9": "train",
+    "V10": "train",
+    "V11": "train",
+    "V12": "train",
+    "V13": "train",
+    "V14": "train",
+    "V15": "train",
+    "V16": "train",
+    "V17": "train",
+    "V18": "test",
+    "V19": "train",
+    "V20": "train",
+    "V21": "train",
+    "V23": "train",
+    "V24": "train",
+    "V25": "train",
+    "V26": "train",
+    "V27": "test",
+    "V28": "train",
+    "I3": "train",
+    "I4": "test",
+    "I5": "test",
+    "I7": "train",
+    "I8": "train",
+    "I9": "train",
+    "I10": "test",
+    "I11": "train",
+    "I12": "test",
+    "I13": "train",
+    "I14": "test",
+    "I15": "train",
+    "I16": "test",
+    "I17": "train",
+    "I18": "train",
+    "I19": "train",
+    "I20": "train",
+    "I21": "test",
+    "I24": "train"
+  }
+}

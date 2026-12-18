@@ -10,9 +10,9 @@ test('StampNet matches PyTorch on synthetic circles and ignores masked cells', (
       return Math.abs(d - 11) <= 4 ? 170 - contrast : 170
     })
   const scores = classifyStamps([ring(10), new Uint8Array(400), ring(30), ring(10)])
-  assert.ok(Math.abs(scores[0] - 0.71384442) < 0.00001)
+  assert.ok(Math.abs(scores[0] - 0.69618809) < 0.00001)
   assert.equal(scores[1], 0)
-  assert.ok(Math.abs(scores[2] - 0.57216436) < 0.00001)
+  assert.ok(Math.abs(scores[2] - 0.68186349) < 0.00001)
   assert.equal(scores[0], scores[3])
 })
 

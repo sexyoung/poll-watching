@@ -117,6 +117,61 @@ function observeTrack(t: Track, data: Pixels, w: number, h: number) {
   return true
 }
 
+// Check the old pose only on a missed or incompatible row. A yellow
+// background alone cannot keep a lift alive. Sample the seal separately
+// from the portraits and retain no pixels or candidate number.
+function stillSealed(data: Pixels, w: number, box: Rect, border: number) {
+  let yellow = 0, red = 0
+  for (let j = 2; j <= 8; j++) {
+    const row = Math.floor(box.y + box.h * j / 10) * w
+    for (let i = 3; i <= 8; i++) {
+      const k = (row + Math.floor(box.x + box.w * i / 10)) * 4
+      const g = data[k + 1]
+      if (g > 105 && g - data[k + 2] > 30 && Math.abs(data[k] - g) < 48) yellow++
+    }
+    for (let i = -6; i <= 4; i++) {
+      const k = (row + Math.floor(border + box.w * i / 60)) * 4
+      const g = data[k + 1]
+      if (data[k] - g > 48 && g > 50 && g - data[k + 2] > 12) red++
+    }
+  }
+  return yellow >= 22 && red >= 3
+}
+
+// Run before the small-paper detector. A verified close row takes
+// priority even when the general detector missed its outline.
+export class NearYellowTrack {
+  private last?: { time: number; w: number; h: number; box: Rect; border: number }
+
+  reset() { this.last = undefined }
+
+  select(time: number, data: Pixels, w: number, h: number, reading: ColumnReading, zone: number) {
+    const old = this.last
+    const box = reading.bounds, border = reading.sealRight
+    const recent = old && old.w === w && old.h === h && time > old.time && time - old.time <= .2
+    if (reading.present && box && (box.w > 224 || recent) && box.y + box.h / 2 <= zone * h &&
+        border !== undefined && (reading.match || reading.stampScores)) {
+      const seal = (border - box.x) / box.w
+      const same = !recent || (
+        Math.abs(box.w / old.box.w - 1) < .35 &&
+        Math.abs(box.h / box.w - old.box.h / old.box.w) < .16 &&
+        Math.abs(box.x + box.w / 2 - old.box.x - old.box.w / 2) < old.box.w * .45 &&
+        Math.abs(box.y + box.h / 2 - old.box.y - old.box.h / 2) < old.box.h * .8 &&
+        Math.abs(seal - (old.border - old.box.x) / old.box.w) < .08)
+      if (seal > .15 && seal < .34) {
+        if (!same && stillSealed(data, w, old.box, old.border)) return { present: false, held: true }
+        // Allow a smooth zoom across the small-reader boundary.
+        if (same || box.w > 224) {
+          this.last = { time, w, h, box, border }
+          return reading
+        }
+      }
+    }
+    if (recent && stillSealed(data, w, old.box, old.border)) return { present: false, held: true }
+    this.reset()
+  }
+}
+
 // Tracking never opens a presentation. Only a visible partial row can extend one.
 export class BallotTracker {
   private active: Track[] = []

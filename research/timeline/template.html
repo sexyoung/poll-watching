@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>亮票回放與核對</title>
+<style>
+@font-face{font-family:TC;src:local("PingFang TC"),local("Microsoft JhengHei"),local("Noto Sans CJK TC"),url("ballot-media/tc.woff2") format("woff2");font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#192e34;line-height:1.6;font:16px/1.6 system-ui,TC,sans-serif;font-variant-numeric:tabular-nums}button,select,input{font:inherit;color:inherit;background:white;border:1px solid #c9d6d2;border-radius:7px;padding:7px 12px;cursor:pointer}input{cursor:text;min-width:0}button:hover,button:focus-visible,select:hover{border-color:#087560}button:disabled{opacity:.45;cursor:auto}h1,h2,h3,p{margin:0}h2,h3,small{overflow-wrap:anywhere}h1{font-size:clamp(25px,4vw,38px);letter-spacing:.03em}h2{font-size:23px}h3{font-size:18px;font-family:system-ui,TC,sans-serif}a,summary{color:#006755;cursor:pointer}small,.sub{font-size:14px;color:#536970}header{color:white;background:#10373e}.wrap{max-width:1500px;margin:auto;padding:24px 32px}header .sub{color:#a8dfcf;letter-spacing:.1em}header p{font-size:14px;color:#c4ddd9;margin-top:12px}.stats{display:flex;gap:22px 50px;flex-wrap:wrap;margin-top:18px}.stats b{display:block;font-size:26px;line-height:1.2}.stats div{font-size:14px}.panel,aside,details{background:#fff;border:1px solid #d7e0db;border-radius:12px;min-width:0;padding:18px}details{margin-bottom:18px}details p{margin-top:10px}summary{font-weight:650}.layout{display:grid;grid-template-columns:285px minmax(0,1fr);gap:20px;align-items:start}aside{padding:12px;position:sticky;top:10px}aside input{width:100%;margin:10px 0}#films{max-height:73vh;overflow:auto}#films button{display:block;border:0;width:100%;text-align:left;padding:10px;word-break:break-all;border-bottom:1px solid #edf1ee;border-radius:4px}#films button:hover,#films button.selected{background:#e5f5ef;color:#005348}#films button.selected{box-shadow:inset 4px 0 #01886c}#films small{display:block}.panel{padding:20px;margin-bottom:16px}main{min-width:0}.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.space{margin:14px 0}.warn{margin:8px 0;color:#944b13;background:#fff4e4;padding:8px;border-radius:6px;font-size:14px}.summary{display:flex;gap:6px 18px;flex-wrap:wrap;border-block:1px solid #e3e9e6;padding:10px 0;margin:12px 0}.summary b{font-weight:700}#rail{position:relative;height:60px;background:repeating-linear-gradient(90deg,#e2eae6 0 1px,transparent 1px 10%),#f1f5f2;border-bottom:1px solid #bfccc7;cursor:crosshair}#rail i{position:absolute;top:7px;height:46px;pointer-events:none;min-width:2px;background:var(--tag)}.ticks{display:flex;justify-content:space-between;font-size:12px;color:#5b6d70}.pills{display:flex;gap:6px;overflow:auto;padding:7px 1px 12px;scrollbar-color:#91aaa5 transparent}.pills button{min-width:99px;padding:7px 5px;display:grid;gap:1px;font-size:13px;white-space:nowrap;border-top:4px solid var(--tag)}.pills b{font-size:17px}.pills .focused{background:#edf6f3;border-color:var(--tag)}.tag{color:var(--tag);font-weight:650;font-size:14px}.filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.active{background:#0c5d53;color:white;border-color:#0c5d53}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,268px),1fr));gap:12px}.card{text-align:left;padding:12px;display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:0;border-top:3px solid var(--tag)}.card img{display:block;width:100%;height:152px;object-fit:contain;border-radius:5px;background:#152528}.card .play{color:#0b6959;margin-top:auto;font-size:14px;font-weight:640}.card b{font-size:18px}.card .sub{font-size:13px}.card p{font-size:14px}.empty{padding:22px 0;color:#56706e}dialog{width:min(1100px,96vw);max-height:94vh;border:0;border-radius:14px;color:inherit;padding:18px}dialog::backdrop{background:#061923c7}.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.compare img,video{display:block;width:100%;background:#0e232a;height:min(52vh,490px);object-fit:contain;border-radius:8px}.enhanced{filter:grayscale(1) contrast(1.8) brightness(.83)}.compare img{cursor:zoom-in}.compare.zoom{grid-template-columns:1fr}.compare.zoom img{height:72vh;cursor:zoom-out}.compare.zoom video{display:none}.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:13px}.legend span:before{content:'';display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:3px;background:var(--tag)}
+@media(max-width:900px){.wrap{padding:16px}.layout{grid-template-columns:minmax(0,1fr);gap:10px}aside{position:static}#films{display:flex;gap:5px;overflow:auto}#films button{flex:0 0 172px}.panel,details,dialog{padding:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:13px}.stats b{font-size:22px}.compare{grid-template-columns:1fr}.compare img,video{height:29vh}h2{font-size:20px}.ticks{font-size:10px}.filters button{padding:7px}dialog{max-height:95dvh}}
+
+#films .metric{display:block;color:#005f54;font-size:14px;font-weight:660}
+#films .unknown{color:#637073;font-weight:450}
+#track{position:relative;isolation:isolate}
+#leader{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:visible;width:100%;height:100%;display:none}
+#track.linking #leader{display:block}
+#track.linking #rail i:not(.pointed){opacity:.36}
+#rail .pointed{z-index:2;outline:2px solid white;box-shadow:0 0 0 4px var(--tag)}
+.pills{padding-top:30px}.panel .metric{margin-right:18px}
+.pills .pointed{box-shadow:inset 0 0 0 2px var(--tag);background:#f0f9f5}
+#progress{margin-top:14px;font-size:14px;color:#d0ece0}progress{width:100%;height:9px;accent-color:#5de3be;display:block;margin-top:6px}#refresh{color:#10373e;margin-left:8px;padding:1px 8px;font-size:14px}
+@font-face{font-family:TC;src:url("ballot-media/tc-108.woff2") format("woff2");font-display:swap;unicode-range:U+FF1D}
+@font-face{font-family:TC;src:url("ballot-media/tc-117.woff2") format("woff2");font-display:swap;unicode-range:U+FF0F}
+@font-face{font-family:TC;src:url("ballot-media/tc-122.woff2") format("woff2");font-display:swap;unicode-range:U+FF08-FF09}
+@font-face{font-family:TC;src:url("ballot-media/tc-123.woff2") format("woff2");font-display:swap;unicode-range:U+FF0C}
+aside>.line b,#search::placeholder{font-family:TC,system-ui,sans-serif}
+.readers{margin:15px 0;font-size:14px}
+.readers table{border-collapse:collapse;width:100%;margin:7px 0}
+.readers td,.readers th{padding:6px 4px;text-align:right;border-bottom:1px solid #d9e2df}
+.readers th:first-child{text-align:left}
+.readers thead,.readers tbody tr:first-child{background:#eff7f3}
+.readers p{margin:5px 0}
+.readers small{display:block}
+.trial .scroll{overflow-x:auto}.trial .scroll table{min-width:540px}
+.trial tbody tr:last-child{background:#e5f6ef;font-weight:650}
+.trial .caption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.trial .caption b{font-size:17px}
+</style></head><body>
+<header><div class="wrap"><div class="sub">影像辨識實驗　／　圈印模型 V3</div><h1>亮票時間序與逐票核對</h1><div id="stats" class="stats"></div><p id="explain"></p><div id="progress"></div></div></header>
+<div class="wrap">
+<details><summary>判讀方式、訓練範圍與限制</summary>
+<p>圈印模型以 6 支影片共 204 次亮票、19,131 個可見圈選格微調。原有兩支六欄影片之外，加入 joker_1915、liaomencius711、peggyyou0509___ 和 weiru_z。訓練和回放只使用影像。圈印模型雜湊開頭為 MODEL_HASH。票面定位與印痕覆核另由 ONNX 模型處理。部分票型只使用原本的欄位辨識，粉紅票及議員開票的號碼可能來自影像規則。</p>
+<p>多尺度補讀僅適用於六欄黃票。anthwawuwu.mp4 和 isru______.MOV 提供 512 次手舉亮票，含 489 次有號碼及 23 次看不清的樣本。IMG_1684.MOV 另作跨片驗證。上述三片的時間軸保留原判號。fucose0725.mp4 右側黃票另列定位、追蹤與遠距圈印試驗，保留左側白票的原始結果。「多尺度新判對」可檢查補讀後新增的正確判號。</p>
+<p>用同一批既有裁圖對照舊版，兩版都在 278 次可核號片段判對 278 次。跨場斜拍的已知錯例仍然存在。此處全片重跑重新從影像偵測，不沿用舊判號。部分影片曾用於定位訓練、規則調整或選模，結果不能推廣至所有選區。</p>
+<p>以亮票時間窗配對參考標註。單一目視時間點採前後 0.3 秒。僅一對一配對可判對或判錯。同一輸出跨多張、同一標註對到多段時另列「配對不明」。有人工參考但找不到事件時另列「漏偵」。「未判號」表示程式未能決定號碼。「未核對」表示程式已報號，但缺少可比較的答案。參考答案只用來核對，不會代填判號。統計中的參考號碼包含未判號、漏偵和配對不明，不含無號碼參考、訓練來源及公投等對照。目視參考含使用者與 Codex 先前覆核，未經獨立複驗。標「本輪抽核」的參考由 Codex 依時間順序等距抽取每片至多 12 個偵測事件，從未標號的代表圖和對比圖核對。IMG_2488.MOV 另查指定時間 00:52:00 至 01:17:20 的代表圖與部分相鄰影格，標為「指定時段抽核」。anthwawuwu.mp4 另以原事件起迄逐筆配對，僅顯示目視確認有人舉票的片段。此片另訓練六欄遠景模型，回放成績不能推估新影片準確率。</p>
+<p>「無效票」沿用使用者已確認的案例。遠距圈印模式另列「初判無效」，須核對整張票。程式以多幀檢查圈選列，未見圈印或不同欄同時出現印痕只列為「疑似無效」，可能受曝光、反印或遮擋影響。圈印形狀異常另列「印痕待查」。未標示疑點也無法證明整張票有效。程式輸出不作正式計票。</p>
+<p>時間以各影片片頭為零點。短片每秒分析 20 幀，長片每秒 10 幀。三支 4K 長片先製作靜音分析副本。每個事件附代表裁圖及可播放的 8 fps 靜音片段。超過 8 秒的事件預設播放代表影格前後 2 秒，可切換整段。若亮票從未被定位且沒有人工參考，不會出現在清單。</p>
+<p><a href="ballot-summary.csv" download>各片統計 CSV</a>　<a href="ballot-report.csv" download>逐票明細 CSV</a></p>
+</details>
+<div class="layout"><aside><div class="line"><b>影片清單</b><small id="total"></small></div><small>辨識率＝判對／可核號參考<br>報號率＝有報號／偵測事件</small><input type="search" placeholder="搜尋檔名或編號" aria-label="搜尋影片" id="search"><div id="films"></div></aside>
+<main id="main"></main></div></div>
+<dialog id="detail"><div class="line"><h3 id="title"></h3><button id="close">關閉 ✕</button></div>
+<div id="info"></div><div class="compare"><img id="large" alt="代表影格，點擊放大"><video id="video" playsinline muted controls preload="metadata"></video></div>
+<div class="line"><div class="filters"><button id="enhance">提高對比</button><button id="play">重播片段</button><button id="whole">整段事件</button></div><div class="filters"><button id="prev">上一張</button><button id="next">下一張</button></div></div>
+<p id="mediaError" class="warn" hidden>找不到影片或瀏覽器無法解碼。請將 HTML 與 ballot-media 資料夾放在一起。</p></dialog>
+<script>
+const movies=/*MOVIES*/
+const $=s=>document.querySelector(s)
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function tm(s,precise=true){
+ const n=Math.round(s*(precise?100:1)),t=precise?Math.floor(n/100):n,pad=x=>String(x).padStart(2,'0')
+ return (t>=3600?pad(Math.floor(t/3600))+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)+(precise?'.'+pad(n%100):'')
+}
+const ready=movies.filter(m=>m.events),bench=ready.filter(m=>!m.control&&!m.trained)
+const sum=(a,k)=>a.reduce((n,m)=>n+(m.stats[k]||0),0),known=sum(bench,'refs'),right=sum(bench,'判對')
+const totals=[[ready.length+' / '+movies.length,'已重跑影片'],[sum(ready,'detected').toLocaleString(),'程式事件，含對照'],[right+' / '+known,'可核號參考判對'],[sum(bench,'判錯'),'已知錯號'],[sum(ready,'無效票')+' / '+sum(ready,'suspect'),'已知無效 / 疑似無效']]
+$('#stats').innerHTML=totals.map(([v,t])=>'<div><b>'+v+'</b>'+t+'</div>').join('')
+$('#explain').textContent='每次只辨識一個區域。事件數可能含重複、誤報或合併。核號統計排除圈印訓練來源和對照。'+(known?'參考判對率 '+(100*right/known).toFixed(1)+'%。':'')+(ready.some(m=>m.partial)?' 有影片未能完整解碼。':'')
+function drawProgress(seconds,remaining,more,asof){
+ const time=asof?new Date(asof*1000).toLocaleTimeString('zh-TW',{hour12:false}):''
+ $('#progress').innerHTML='已處理 '+tm(seconds,false)+(remaining?'　剩餘影片長度約 '+tm(remaining,false):'　所有影片皆已掃描至可讀結尾')+(time?'　更新於 '+time:'')+(more?'<button id="refresh">有 '+more+' 支新結果，重新整理</button>':'')+'<progress aria-label="已處理時長" max="'+(seconds+remaining)+'" value="'+seconds+'"></progress>'
+ if(more)$('#refresh').onclick=()=>location.reload()
+}
+const completed=ready.reduce((s,m)=>s+m.actual,0)
+drawProgress(completed,movies.filter(m=>!m.events).reduce((s,m)=>s+m.duration,0),0)
+if(ready.length<movies.length){
+ window.reportProgress=({done,seconds,remaining,asof})=>{
+   if(seconds>=completed-1)drawProgress(seconds,remaining,Math.max(0,done-ready.length),asof)
+ }
+ function refreshProgress(){
+   const tag=document.createElement('script')
+   tag.src='ballot-media/progress.js?at='+Date.now()
+   tag.onload=tag.onerror=()=>tag.remove()
+   document.body.append(tag)
+ }
+ refreshProgress()
+ setInterval(refreshProgress,60000)
+}
+const colors={'初判無效':'#963770','判對':'#057865','判錯':'#c2432c','無效票':'#963770','疑似無效':'#9b5800','印痕待查':'#996511','未判號':'#70615b','未核對':'#2f608f','漏偵':'#b34128','配對不明':'#944519','對照':'#73797a'}
+const risk=e=>['初判無效','疑似無效','印痕待查','無效票'].includes(e.validity)
+const state=e=>e.status==='判錯'?'判錯':risk(e)?e.validity:e.status
+const badge=e=>e.status+(risk(e)&&e.validity!==e.status?' · '+e.validity:'')
+const num=e=>e.invalid?'初判無效':e.missing?'無對應':e.candidate?(e.status==='對照'?'第 '+e.candidate+' 格':e.candidate+' 號'):'未判號'
+let current,selected,category='重點亮票',active=[],clipEnd=0,clipStart=0
+function rate(n,total){return total?(100*n/total).toFixed(1)+'%':'—'}
+function filmScore(m){
+ if(!m.events)return ''
+ const {refs=0,判對:ok=0,detected=0,number=0}=m.stats
+ const label=m.trial?.rings?'保留段判對率 '+rate(m.trial.summary.rings.held.判對,m.trial.summary.rings.held.known)+' ('+m.trial.summary.rings.held.判對+'/'+m.trial.summary.rings.held.known+')':m.trial?'含已知漏偵 '+rate(ok,refs)+' ('+ok+'/'+refs+')':m.audit?'原未判可核號 · 留段符合率 '+rate(m.audit.correct,m.audit.readable)+' ('+m.audit.correct+'/'+m.audit.readable+')':
+    m.control?'對照影片 · 不計判對率':refs?
+    '辨識率 '+rate(ok,refs)+' ('+ok+'/'+refs+')'+(m.trained?' · 訓練來源':''):
+    '辨識率無法核算 · 無參考號碼'
+ return '<span class="metric'+(!refs?' unknown':'')+'">'+label+'</span>'+
+    (m.scales?'<small>多尺度補讀 · '+m.scales.method+' '+rate(m.scales.counts.test.判對||0,refs)+'</small>':'')+
+    (m.audit?'<small>訓練回放 '+rate(ok,refs)+' ('+ok+'/'+refs+')</small>':'')+
+    (!m.control&&detected?'<small>報號率 '+rate(number,detected)+' ('+number+'/'+detected+')</small>':'')
+}
+const series=movies.flatMap(m=>m.yellow?[m.yellow,m]:[m])
+function films(){
+ const q=$('#search').value.toLowerCase()
+ const subset=series.filter(m=>(m.id+' '+m.file+' '+m.name).toLowerCase().includes(q))
+ $('#total').textContent=new Set(subset.map(m=>m.trial?'n07':m.id)).size+' 支'
+ $('#films').innerHTML=subset.map(m=>'<button data-id="'+m.id+'" class="'+(m===current?'selected':'')+'"><small>'+m.id.toUpperCase()+'　'+tm(m.duration,false)+'</small>'+esc(m.name)+(m.yellow?' · 原白票':'')+'<small>'+(m.events?((m.stats.detected||0)+' 段 · 報號 '+(m.stats.number||0)+(m.partial?' · 解碼不全':'')+(m.stats.判錯?' · 錯 '+m.stats.判錯:'')):m.progress?'掃描至 '+tm(m.progress,false):'等待掃描')+'</small>'+filmScore(m)+'</button>').join('')
+}
+$('#search').oninput=films
+$('#films').onclick=ev=>{const b=ev.target.closest('button');if(b){location.hash=b.dataset.id;if(innerWidth<=900||$('#main').getBoundingClientRect().top<0)$('#main').scrollIntoView()}}
+const media=m=>'ballot-media/'+m.id+'/'
+const photo=e=>media(current)+e.shot+(e.visual&&$('#enhance').classList.contains('active')?'-detail':'')+'.jpg'
+const summary=m=>[
+ ['事件',m.stats.detected],['報號',m.stats.number],['判對',m.stats.判對],['判錯',m.stats.判錯],['未判號',m.stats.未判號],['未核對',m.stats.未核對],['無效票',m.stats.無效票],...(m.trial?.rings?[['初判無效',m.trial.invalid]]:[]),['疑似無效',m.stats.suspect],['漏偵',m.stats.漏偵],['配對不明',m.stats.配對不明]
+].map(([k,v])=>'<span>'+k+' <b>'+(v||0)+'</b></span>').join('')
+function readerTable(m){
+ const c=m.comparisonStats,s=m.stats
+ const matches=s.detected-(c.standard.未核對||0)
+ const missedKnown=s.refs-matches
+ const modes={standard:'一般模式',native:'遠景原尺寸',half:'遠景半尺寸',fallback:'模擬補讀'}
+ const rows=Object.entries(modes).map(([key,name])=>{
+   const {判對:ok=0,判錯:wrong=0,未判號:blank=0}=c[key]
+   return '<tr><th scope="row">'+name+'</th><td>'+ok+'</td><td>'+wrong+'</td><td>'+blank+'</td><td>'+rate(ok,s.refs)+'</td></tr>'
+ }).join('')
+ return '<div class="readers"><b>跨片核號比較</b>　<a href="'+esc(m.reviewFile)+'" download>逐筆核對 CSV</a>'+
+   '<p>目視找到 '+m.events.length+' 次手舉亮票，程式抓到 '+s.detected+' 次，漏偵 '+s.漏偵+' 次。'+
+   '其中 '+s.refs+' 次可核號，另 '+(m.events.length-s.refs)+' 次看不清。</p>'+
+   '<table><thead><tr><th>讀取方式</th><th>判對</th><th>判錯</th><th>未判</th><th>全片辨識率</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+   '<small>前三欄比較同一批已偵測且能核號的 '+matches+' 次。全片辨識率另計入 '+missedKnown+' 次可核號的漏偵，共 '+s.refs+' 次。'+
+   '遠景模型沿用 anthwawuwu.mp4 的權重。半尺寸將長寬各縮至一半。模擬補讀只在一般模式未判號時採用半尺寸結果。</small>'+
+   '<small>時間軸與左欄顯示一般模式。M 開頭是目視補列的漏偵。此片曾提供 41 個票面定位訓練區塊，本表的判號模型未用此片訓練。參考號碼由 Codex 依影像判讀，未經獨立複核。</small></div>'
+}
+function scaleTable(m){
+ const a=m.scales, n=m.stats.refs, c=a.counts
+ const row=(label,r)=>'<tr><th scope="row">'+label+'</th><td>'+(r.判對||0)+'</td><td>'+(r.判錯||0)+
+  '</td><td>'+(r.未判號||0)+'</td><td>'+(m.comparisonStats?(r.漏偵||0):'—')+'</td><td>'+rate(r.判對||0,n)+'</td></tr>'
+ return '<div class="readers"><b>多尺度判號 · '+a.method+'</b>　<a href="ballot-multiscale.csv" download>三片逐筆 CSV</a>'+
+  '<table><thead><tr><th>模式</th><th>判對</th><th>判錯</th><th>未判</th><th>漏偵</th><th>符合率</th></tr></thead><tbody>'+
+  row(m.audit?'原遠景留段':'一般模式',c.base)+row('新模型單獨',c.alone)+row('多尺度補讀後',c.test)+(a.trained?row('補讀回放',c.replay):'')+'</tbody></table>'+
+  '<small>同一批 '+n+' 次可核號亮票。補讀只處理原模式未判號的亮票。'+(a.trained?'兩片各依時間分成五段，每次保留各一段不參與訓練。同片驗證用於選擇模型與門檻。補讀回放使用最終模型，含訓練樣本。':'這支影片沒有用於多尺度模型訓練，直接以最終權重驗證。')+
+  (c.test.未核對?'驗證另有 '+c.test.未核對+' 次報號缺少目視參考。':'')+(a.excluded?'排除 '+a.excluded+' 段未舉票畫面，其中 '+a.triggers+' 段驗證有報號。':'')+
+  (m.comparisonStats?'':'漏偵欄的「—」表示未逐段查漏。')+'沿用原亮票時段，未重判票效。時間軸保留原判號。模型 '+esc(a.model)+'。</small></div>'
+}
+function trackingTable(m){
+ const t=m.trial
+ function table(group){
+   const r=t.summary.before[group]
+   const row=(key,title)=>{
+     const a=t.summary[key][group]
+     return '<tr><th scope="row">'+title+'</th><td>'+a.matched+' / '+a.total+' · '+rate(a.matched,a.total)+'</td><td>'+(a.判對||0)+'</td><td>'+(a.判錯||0)+'</td><td>'+(a.未判號||0)+'</td><td>'+(a.漏偵||0)+'</td><td>'+rate(a.判對,a.known)+'</td></tr>'
+   }
+   return '<div class="scroll"><table><thead><tr><th>模式與範圍</th><th>找到亮票</th><th>判對</th><th>判錯</th><th>未判</th><th>漏偵</th><th>判對率</th></tr></thead><tbody>'+
+     row('before','舊版多尺度 50%')+row('slow','加小票定位 50%')+row('small','再加快速追蹤 50%')+row('wide','快速追蹤 55%')+(t.rings?row('rings','原圖與局部對比 55%'):'')+
+     '</tbody></table></div><small>找到亮票以 '+r.total+' 段原清單一對一核對。判號統計只看其中可目視核號的 '+r.known+' 段，分母含漏偵。</small>'
+ }
+ const notes=t.rings?'<p><b>整票檢查</b>　'+t.clear+' 段取得至少 3 幀完整清晰的票面，初判無效 '+t.invalid+' 段。'+
+   '整張空白與兩欄正中間無法歸屬的規則已用合成影像測試，實拍無效票準確率尚未驗證。看不清或遮擋時保留待查。</p>'+
+   '<p><b>對比怎麼用</b>　模型同時看原始色彩、局部對比與去除格線影響的明暗差。至少兩幀支持同一號才採信。截圖下方的「提高對比」只供目視核對，不會改變程式結果。</p>'+
+   '<small>圈印模型 '+esc(t.rings)+' 以 81 次有號碼的亮票及合成圈印訓練。訓練片段的目視號碼僅有 3、5 號。全片成績包含訓練與選模資料。保留段未參與本次圈印訓練或選模。</small>':''
+ return '<div class="readers trial"><div class="caption"><b>'+(t.rings?'遠距圈印辨識 · 原圖與局部對比':'遠距小票定位與快速追蹤')+'</b><a download href="'+esc(m.reviewFile)+'">下載逐筆 CSV</a></div>'+
+   '<p>右側單區，固定每秒 10 幀。百分比表示票面中心可出現的畫面高度範圍。'+(t.rings?'最後兩列沿用同一批定位和追蹤結果，只改圈印判讀。':'')+'</p>'+
+   '<p><b>保留段 · 21 分 40 秒起</b></p>'+table('held')+
+   '<p><b>全片回放</b></p>'+table('all')+notes+
+   '<p>時間軸採'+(t.rings?'遠距圈印':'快速追蹤')+' 55% 版本。M 為舊版漏偵，N 為清單外新增的 '+t.extra+' 段。共觸發 '+m.stats.detected+' 段，可能含重複展示或交接動作。截圖沿用原清單，模型綜合多幀判讀。</p>'+
+   '<small>小票定位模型 '+esc(t.locator)+' 取前 16 分 40 秒的樣本訓練，至 21 分 40 秒選模。保留段曾用於修正追蹤和背景誤報。目視標註由 Codex 檢視，未經獨立複核。全程只用影像。</small></div>'
+}
+function trialTable(m){
+ if(m.trial.summary)return trackingTable(m)
+ const t=m.trial, s=m.stats, n=s.refs, c=t.counts, z=t.missed
+ const checked=n-(c.candidate.漏偵||0)
+ const row=(name,r)=>'<tr><th scope="row">'+name+'</th><td>'+(r.判對||0)+'</td><td>'+(r.判錯||0)+'</td><td>'+(r.未判號||0)+'</td><td>'+(r.漏偵||0)+'</td><td>'+rate(r.判對||0,n)+'</td></tr>'
+ return '<div class="readers trial"><b>六欄黃票 · 跨片驗證</b>　<a download href="'+esc(m.reviewFile)+'">下載逐筆核對 CSV</a>'+
+ '<p>程式偵測到 '+s.detected+' 段，另從影像補列 '+s.漏偵+' 段。可目視核號 '+n+' 段，包含 '+(n-checked)+' 段漏偵。下表只比較這 '+n+' 段。</p>'+
+ '<table><thead><tr><th>判號方式</th><th>判對</th><th>判錯</th><th>未判</th><th>漏偵</th><th>判對率</th></tr></thead><tbody>'+
+ row('一般模式',c.base)+row('多尺度單獨',c.alone)+row('多尺度補讀後',c.candidate)+'</tbody></table>'+
+ '<p>只看已偵測、可核號的 '+checked+' 段，判對率由 '+rate(c.base.判對,checked)+' 升至 '+rate(c.candidate.判對,checked)+'。新增報號 '+(t.extra.判對||0)+' 次判對，'+(t.extra.判錯||0)+' 次判錯，另 '+(t.extra.未核對||0)+' 次看不清。</p>'+
+ '<small>時間軸採補讀後結果。M 開頭為額外目視找到的亮票，未計入程式報號。可核號的漏偵中，'+z.zero+' 段沒抓到票面，'+z.short+' 段僅抓到 1～3 幀，另 '+z.other+' 段至少 4 幀。'+
+ '依票色、位置與手舉畫面查漏，未必涵蓋所有亮票。這些區段可能含重複展示。目視參考由 Codex 檢視原圖、相鄰影格及增強對比後判讀，未經獨立複核。</small>'+
+ '<small>固定模型 '+esc(t.model)+'。此片未用於多尺度訓練。全片只掃右側單區，票面中心限區域上半部。僅測判號，未判票效。此區獨立顯示，不併入原白票統計。</small></div>'
+}
+function choose(){
+ window.onresize=null
+ const m=current=series.find(m=>m.id===location.hash.slice(1))||ready[0]||series.find(m=>m.events)||movies[0]
+ category='重點亮票'
+ films()
+ let html='<div class="panel"><h2>'+esc(m.name)+'</h2><small>'+esc(m.file)+'</small>'
+ if(!m.events){$('#main').innerHTML=html+'<p class="empty">此片尚未完成，完成後請重新整理。</p></div>';return}
+ const ev=m.events
+ html+='<div class="sub">'+[m.station||'單區',m.color?({yellow:'黃票',white:'白票',pink:'粉紅票'})[m.color]:'自動選色',m.count+' 欄','下緣 '+Math.round(m.zone*100)+'%',m.fps+' fps',m.frames.toLocaleString()+' 幀','已讀 '+tm(m.actual)+' / '+tm(m.duration),m.control?'對照影片':m.scales?.trained?'多尺度訓練來源':m.trained?'圈印訓練來源':'非圈印訓練來源',m.cache?'4K 分析副本':''].filter(Boolean).join('　')+'</div>'
+ if(m.inspection)html+='<p class="warn">'+esc(m.inspection)+'</p>'
+ if(m.yellow)html+='<p><a href="#n07y">切換到右側六欄黃票測試</a></p>'
+ if(m.trial){
+   if(movies.some(f=>f.yellow===m))html+='<a href="#n07">查看原白票結果</a>'
+   html+=trialTable(m)
+ }
+ if(m.scales)html+=scaleTable(m)
+ if(m.comparisonStats)html+=readerTable(m)
+ if(m.audit){
+   const a=m.audit
+   html+='<div class="sub"><b>原未判號 '+a.original+' 段</b>　目視可判 '+a.readable+' · 看不清 '+a.unclear+' · 排除 '+a.excluded+'<br>'+
+    '訓練後回放符合目視 '+a.recovered+'／'+a.readable+'。同片依時間分五段，每次保留一段驗證，共判對 '+a.correct+'、判錯 '+a.wrong+'、未判 '+a.abstained+'（'+rate(a.correct,a.readable)+'）。另有 '+a.unverified+' 段目視看不清但驗證有報號，未列入正確率。'+
+    '<br>圈印模型 '+esc(a.model)+' · <a href="anthwawuwu-review.csv" download>原未判號逐筆核對 CSV</a></div>'
+ }
+ if(m.partial)html+='<p class="warn">解碼時長與檔頭不同，時間軸只呈現讀到的範圍。</p>'
+ if(m.warning)html+='<p class="warn">解碼器回報來源異常，部分影格可能受損。</p>'
+ if(m.uncertain||m.control)html+='<p class="warn">'+(m.control?'公投或整理畫面，只檢查誤觸發。':'欄數或票型仍需確認，報號僅供覆核。')+'</p>'
+ html+=filmScore(m)+'<div class="summary">'+summary(m)+'</div><div class="line"><h3>亮票時間序</h3><small>'+(ev.length?'移到小卡查看對應區段，或點時間軸開啟最近的片段':'點時間軸可從指定位置回放')+'</small></div>'
+ html+='<div class="legend">'+Object.keys(colors).filter(k=>ev.some(e=>state(e)===k)).map(k=>'<span style="--tag:'+colors[k]+'">'+k+'</span>').join('')+'</div>'
+ html+='<div id="track"><svg id="leader" aria-hidden="true"><path stroke="white" stroke-width="5" fill="none"/><path stroke="currentColor" stroke-width="2.5" fill="none"/><circle r="5" fill="currentColor" stroke="white" stroke-width="2"/></svg><div id="rail">'+ev.map(e=>'<i style="--tag:'+colors[state(e)]+';left:'+Math.min(99.7,100*e.start/m.actual)+'%;width:'+(100*(e.end-e.start)/m.actual)+'%"></i>').join('')+'</div>'
+ html+='<div class="ticks">'+[0,.25,.5,.75,1].map(n=>'<span>'+tm(n*m.actual,false)+'</span>').join('')+'</div>'
+ html+='<div class="pills" aria-label="亮票事件">'+ev.map((e,j)=>'<button data-j="'+j+'" style="--tag:'+colors[state(e)]+'">'+tm(e.start)+'<b>'+num(e)+'</b><span class="tag">'+badge(e)+'</span></button>').join('')+'</div></div></div>'
+ html+='<div class="line space"><div class="filters" id="tabs"></div><small id="quantity"></small></div><div id="cards" class="cards"></div>'
+ if(!ev.length) html+='<p class="empty">沒有結算事件，仍可能有未抓到的亮票。可直接檢視此片。</p><video src="'+media(m)+'preview.mp4" controls muted preload="metadata"></video>'
+ $('#main').innerHTML=html
+ $('#rail').onclick=e=>{
+   const t=e.offsetX/e.currentTarget.clientWidth*m.actual
+   if(!ev.length){
+     const player=$('#main video')
+     player.currentTime=t
+     player.scrollIntoView({block:'nearest'})
+     player.play().catch(()=>{})
+     return
+   }
+   const distance=a=>Math.max(0,a.start-t,t-a.end)
+   const target=ev.reduce((a,b)=>distance(a)<=distance(b)?a:b)
+   const pill=$('.pills').children[ev.indexOf(target)]
+   $('.focused')?.classList.remove('focused');pill.classList.add('focused')
+   pill.scrollIntoView({block:'nearest',inline:'center'})
+   show(target)
+ }
+ connectTimeline()
+ cards()
+}
+function connectTimeline(){
+ const track=$('#track'),pills=$('.pills'),rail=$('#rail'),line=$('#leader')
+ let pointer=null,focus=null
+ const draw=()=>{
+   const b=pointer||focus
+   track.querySelectorAll('.pointed').forEach(x=>x.classList.remove('pointed'))
+   track.classList.remove('linking')
+   if(!b)return
+   const seg=rail.children[b.dataset.j],r=track.getBoundingClientRect()
+   const box=b.getBoundingClientRect(),target=seg.getBoundingClientRect()
+   if(box.right<=r.left||box.left>=r.right)return
+   seg.classList.add('pointed');b.classList.add('pointed')
+   const x=(Math.max(r.left,box.left)+Math.min(r.right,box.right))/2-r.left
+   const y=box.top-r.top,tx=target.left-r.left+target.width/2,ty=target.bottom-r.top
+   const d='M '+x+' '+y+' V '+(y-9)+' L '+tx+' '+(y-21)+' V '+ty
+   line.querySelectorAll('path').forEach(p=>p.setAttribute('d',d))
+   line.lastElementChild.setAttribute('cx',tx)
+   line.lastElementChild.setAttribute('cy',ty)
+   line.style.color=colors[state(current.events[b.dataset.j])]
+   track.classList.add('linking')
+ }
+ pills.onpointerover=e=>{pointer=e.target.closest('button');draw()}
+ pills.onpointerleave=()=>{pointer=null;draw()}
+ pills.addEventListener('focusin',e=>{focus=e.target.closest('button');focus.scrollIntoView({block:'nearest',inline:'nearest'});draw()})
+ pills.addEventListener('focusout',()=>{focus=null;draw()})
+ pills.onscroll=()=>{pointer=pills.querySelector('button:hover');draw()}
+ window.onresize=draw
+}
+function focus(ev){
+ const top=new Set()
+ if(current.trial?.rings){
+   for(const e of ev.filter(e=>e.status==='判錯').slice(0,3))top.add(e)
+   for(const match of [e=>e.status==='判對'&&!e.history.wide&&e.stage==='保留段',
+     e=>e.status==='判對'&&e.history.wide&&e.history.wide!==e.candidate,
+     e=>e.status==='未判號'&&e.ref&&e.history.wide===e.ref.label]){
+     const e=ev.find(match);if(e)top.add(e)
+   }
+ }else if(current.trial?.summary){
+   for(const match of [e=>e.history?.before==='漏偵'&&e.status==='判對',e=>e.history?.before==='漏偵'&&e.status==='判錯',
+     e=>e.missing&&e.ref,e=>e.additional,e=>e.history?.slow==='漏偵'&&!e.missing,e=>e.stage==='保留段'&&e.status==='判對']){
+     const e=ev.find(m=>!top.has(m)&&match(m));if(e)top.add(e)
+   }
+ }else if(current.trial){
+   for(const status of ['判錯','判對','未核對']){
+     const e=ev.find(e=>!e.base&&e.candidate&&e.status===status)
+     if(e)top.add(e)
+   }
+   const missed=ev.find(e=>e.missing&&e.ref)
+   if(missed)top.add(missed)
+ }
+ for(const match of [e=>e.status==='判錯',e=>e.validity==='無效票',e=>risk(e),e=>e.missing,e=>e.ref?.source.startsWith('使用者'),e=>e.status==='判對',e=>e.status==='未判號',e=>e.candidate]){
+   if(current.trial&&top.size>=6)break
+   const e=ev.find(m=>!top.has(m)&&match(m));if(e)top.add(e)
+ }
+ for(const e of ev){if(top.size>=6)break;top.add(e)}
+ return ev.filter(e=>top.has(e))
+}
+function prediction(e){
+ if(e.invalid)return '初判無效票'
+ if(e.missing||e.status==='對照')return num(e)
+ return e.candidate?'程式判為 '+num(e):'程式未判號'
+}
+function ref(e){
+ const s=e.scales
+ const label=referenceLabel(e)
+ if(!s||e.missing)return label
+ return label+'<br>新模型單獨 '+(s.alone?s.alone+' 號':'未判號')+'<br>多尺度補讀後 '+(s.prediction?s.prediction+' 號 · '+s.status:'未判號')+
+  (current.scales.trained?'<br>補讀回放 '+(s.replay?s.replay+' 號':'未判號'):'')
+}
+function referenceLabel(e){
+ const r=e.ref
+ if(e.visual){
+   if(e.additional)return '新增觸發 · '+e.stage+'<br>無原參考 · 票面 '+e.samples+' 幀'
+   const label=r?'目視 '+r.label+' 號':'目視看不清'
+   if(e.history){
+     const show=n=>typeof n==='number'?n+' 號':n||'未判號'
+     return label+' · '+e.stage+'<br>舊版 '+show(e.history.before)+' · 快追 50% '+show(e.history.small)+
+       '<br>快追 55% '+show(e.history.wide)+(current.trial.rings?' · 圈印 '+(e.ringFrames||0)+' 幀':' · 補定位 '+e.rescued+' 幀')
+   }
+   if(current.trial){
+     const number=n=>n?n+' 號':'未判號'
+     if(e.missing)return label+' · 漏偵<br>抓到票面 '+e.visible+' 幀'
+     return label+'<br>一般 '+number(e.base)+' · 多尺度單獨 '+number(e.alone)+
+       '<br>補讀後 '+number(e.candidate)+' · 取樣 '+e.rows+' 幀'
+   }
+   if(!e.comparison)return label+' · 漏偵'
+   const result=n=>!n?'未判號':n+' 號'+(!r?'':n===r.label?' · 判對':' · 判錯')
+   return label+'<br>遠景原尺寸 '+result(e.comparison.native.candidate)+'<br>遠景半尺寸 '+result(e.comparison.half.candidate)
+ }
+ if(e.audit){
+   const label=r?'參考 '+r.label+' 號 · '+esc(r.source):'目視看不清'
+   const mark=!r?'未核對':!e.held?'未判號':Number(e.held)===r.label?'判對':'判錯'
+   return label+'<br>留段驗證 '+(e.held?esc(e.held)+' 號 · '+mark:'未判號')
+ }
+ return r ? (r.label==='invalid'?'參考無效票':r.label?'參考 '+r.label+' 號':'參考號碼不明')+' · '+esc(r.source) : e.status==='對照'?'對照畫面':'尚無參考答案'
+}
+function cards(){
+ const ev=current.events
+ const filters={'重點亮票':focus(ev),'所有':ev,'原未判號':ev.filter(e=>e.revisit),
+ '圈印新增判對':ev.filter(e=>e.history&&'rings' in e.history&&e.status==='判對'&&e.history.wide!==e.candidate),
+ '原判對現未判或錯':ev.filter(e=>e.history&&'rings' in e.history&&e.ref&&e.history.wide===e.ref.label&&e.status!=='判對'),
+ '初判無效':ev.filter(e=>e.invalid),
+ '救回舊漏偵':ev.filter(e=>e.history?.before==='漏偵'&&!e.missing),
+ '救回且判對':ev.filter(e=>e.history?.before==='漏偵'&&e.status==='判對'),
+ '救回但判錯':ev.filter(e=>e.history?.before==='漏偵'&&e.status==='判錯'),
+ '快速追蹤找回':ev.filter(e=>e.history?.slow==='漏偵'&&e.history.small!=='漏偵'),
+ '放寬至 55% 找回':ev.filter(e=>e.history?.small==='漏偵'&&!e.missing),
+ '保留段':ev.filter(e=>e.history&&e.stage==='保留段'),
+ '清單外新增':ev.filter(e=>e.additional),
+ '補讀新增報號':ev.filter(e=>current.trial&&!current.trial.summary&&!e.base&&e.candidate),
+ '補讀新增判錯':ev.filter(e=>current.trial&&!current.trial.summary&&!e.base&&e.status==='判錯'),
+ '漏偵但可核號':ev.filter(e=>current.trial&&e.missing&&e.ref),
+ '多尺度新判對':ev.filter(e=>current.trial?!current.trial.summary&&!e.base&&e.status==='判對':e.scales?.status==='判對'&&e.scales.baseline!=='判對'),
+ '多尺度報號待核對':ev.filter(e=>e.scales?.status==='未核對'&&e.scales.prediction),
+ '多尺度退步':ev.filter(e=>e.scales?.baseline==='判對'&&e.scales.status!=='判對'),
+ '多尺度判錯':ev.filter(e=>e.scales?.status==='判錯'),
+ '多尺度未判':ev.filter(e=>e.scales?.status==='未判號'),
+ '補讀判對':ev.filter(e=>e.comparison&&!e.candidate&&e.ref&&e.comparison.half.candidate===e.ref.label),
+ '補讀判錯':ev.filter(e=>e.comparison&&!e.candidate&&e.ref&&e.comparison.half.candidate&&e.comparison.half.candidate!==e.ref.label),
+ '目視看不清':ev.filter(e=>e.visual&&!e.ref),
+ '原未判中留段判錯':ev.filter(e=>e.revisit&&e.held&&e.ref&&Number(e.held)!==e.ref.label),
+ '目視不清但留段有報號':ev.filter(e=>e.audit&&!e.ref&&e.held),
+ '原未判中留段未判':ev.filter(e=>e.revisit&&!e.held&&e.ref),'判對':ev.filter(e=>e.status==='判對'),'判錯':ev.filter(e=>e.status==='判錯'),'無效票':ev.filter(e=>e.validity==='無效票'),'票效待查':ev.filter(e=>risk(e)&&e.validity!=='無效票'),'未判號':ev.filter(e=>e.status==='未判號'),'未核對':ev.filter(e=>e.status==='未核對'),'漏偵／配對不明':ev.filter(e=>e.missing)}
+ $('#tabs').innerHTML=Object.keys(filters).filter(k=>['重點亮票','所有'].includes(k)||filters[k].length).map(k=>'<button data-filter="'+k+'" aria-pressed="'+(k===category)+'" class="'+(k===category?'active':'')+'">'+k+'</button>').join('')
+ active=filters[category]
+ $('#quantity').textContent=active.length+' / '+ev.length+' 筆，含參考漏偵'
+ $('#cards').innerHTML=active.map(e=>{
+  const j=ev.indexOf(e)
+  return '<button class="card" data-j="'+j+'" style="--tag:'+colors[state(e)]+'"><div class="line"><small>#'+(e.original||String(j+1).padStart(3,'0'))+'　'+tm(e.start)+'</small><span class="tag">'+badge(e)+'</span></div><img loading="lazy" src="'+photo(e)+'" alt="第 '+(j+1)+' 筆辨識截圖"><div class="line"><b>'+prediction(e)+'</b><small>'+ref(e)+'</small></div><p>'+esc(e.note)+'</p><span class="play">▶　截圖與片段　'+(e.to-e.from).toFixed(1)+' 秒</span></button>'
+ }).join('')
+}
+$('#main').onclick=ev=>{
+ const b=ev.target.closest('button');if(!b)return
+ if(b.dataset.filter){category=b.dataset.filter;cards()}
+ if(b.dataset.j!==undefined)show(current.events[+b.dataset.j])
+}
+const v=$('#video'),modal=$('#detail')
+function replay(full=false){
+ clipStart=full?selected.start:selected.from
+ clipEnd=full&&selected.end>selected.start?selected.end:selected.to
+ v.currentTime=clipStart
+ v.play().catch(err=>{if(err.name==='NotSupportedError')$('#mediaError').hidden=false})
+}
+function show(e){
+ selected=e
+ const j=current.events.indexOf(e)
+ $('#title').textContent=current.name+'　#'+(e.original||String(j+1).padStart(3,'0'))+'　'+prediction(e)
+ $('#info').innerHTML='<b style="color:'+colors[state(e)]+'">'+badge(e)+'</b>　'+ref(e)+'　票效'+e.validity+'<div class="sub">事件 '+tm(e.start)+' – '+tm(e.end)+(e.interval?'　實測 '+tm(e.interval[0])+' – '+tm(e.interval[1]):'')+'　截圖 '+tm(e.second)+'　'+esc(e.station||'')+'</div>'+esc(e.note)
+ updatePhoto(e)
+ $('.compare').classList.remove('zoom')
+ $('#prev').disabled=j===0;$('#next').disabled=j===current.events.length-1
+ $('#mediaError').hidden=true
+ if(!modal.open)modal.showModal()
+ const source=media(current)+'preview.mp4'
+ if(v.getAttribute('src')!==source)v.src=source
+ replay()
+}
+v.ontimeupdate=()=>{if(!v.paused&&v.currentTime>=clipEnd)v.pause()}
+v.onerror=()=>$('#mediaError').hidden=false
+function updatePhoto(e){
+ $('#large').classList.toggle('enhanced',!e.visual&&$('#enhance').classList.contains('active'))
+ $('#large').src=photo(e)
+}
+$('#enhance').onclick=()=>{$('#enhance').classList.toggle('active');updatePhoto(selected)}
+$('#large').onclick=()=>$('.compare').classList.toggle('zoom')
+$('#play').onclick=()=>replay()
+$('#whole').onclick=()=>replay(true)
+$('#close').onclick=()=>modal.close()
+modal.onclose=()=>v.pause()
+$('#prev').onclick=()=>show(current.events[current.events.indexOf(selected)-1])
+$('#next').onclick=()=>show(current.events[current.events.indexOf(selected)+1])
+window.onhashchange=()=>{modal.close();choose()}
+choose()
+</script></body></html>
